@@ -61,6 +61,74 @@ class ExportService {
     '痛经',
   ];
 
+  // ---- 2026-12-04 补齐：原先漏掉的三类"设置类"数据 ----
+  // 它们不含每日流水，但换机后没有就得重填（尤其身体档案会直接影响
+  // BMR/TDEE 计算与每日热量预算），所以必须进备份。
+
+  static const List<String> _bodyProfileHeader = [
+    '性别',
+    '年龄',
+    '身高(cm)',
+    '起始体重(kg)',
+    '活动水平',
+    '体脂率(%)',
+    '目标体重(kg)',
+    '目标',
+    '节奏',
+    '更新时间',
+  ];
+  static const List<String> _customFoodHeader = [
+    '编码',
+    '名称',
+    '热量(kcal/100g)',
+    '蛋白质(g/100g)',
+    '脂肪(g/100g)',
+    '碳水(g/100g)',
+    '一份克数',
+    '一份名称',
+    '分类',
+    '创建时间',
+  ];
+  static const List<String> _calorieBudgetHeader = [
+    '日期',
+    'BMR(kcal)',
+    'TDEE(kcal)',
+    '摄入目标(kcal)',
+    '蛋白质(g)',
+    '脂肪(g)',
+    '碳水(g)',
+    '公式',
+  ];
+
+  /// 活动水平代码 → 展示名（与 profile_mapper 的语义一致）。
+  static const Map<String, String> kActivityLevelLabels = {
+    'sedentary': '久坐',
+    'light': '轻度活动',
+    'moderate': '中度活动',
+    'active': '高强度',
+    'veryActive': '极高强度',
+  };
+
+  /// 目标代码 → 展示名。
+  static const Map<String, String> kGoalLabels = {
+    'lose': '减脂',
+    'maintain': '维持',
+    'gain': '增重',
+  };
+
+  /// 节奏代码 → 展示名。
+  static const Map<String, String> kPaceLabels = {
+    'gentle': '温和',
+    'standard': '标准',
+    'aggressive': '激进',
+  };
+
+  /// 性别代码 → 展示名。
+  static const Map<String, String> kSexLabels = {
+    'male': '男',
+    'female': '女',
+  };
+
   static const String _bom = '\uFEFF';
 
   /// 餐次代码 → 展示名。与 food_log_page 的 kMealLabels 同源含义，
@@ -154,10 +222,71 @@ class ExportService {
     ]);
   }
 
+  /// 身体档案（单行表；没有档案时输出只有表头）。
+  ///
+  /// 换机后这张表为空会导致「每日热量预算」完全算不出来，
+  /// 所以即便只有 1 行也必须进备份。
+  String buildBodyProfileCsv(Iterable<BodyProfile> rows) {
+    return _assemble(_bodyProfileHeader, [
+      for (final r in rows)
+        [
+          kSexLabels[r.sex] ?? r.sex,
+          r.age.toString(),
+          _num(r.heightCm),
+          _num(r.startWeightKg),
+          kActivityLevelLabels[r.activityLevel] ?? r.activityLevel,
+          r.bodyFatPercent == null ? '' : _num(r.bodyFatPercent!),
+          r.targetWeightKg == null ? '' : _num(r.targetWeightKg!),
+          kGoalLabels[r.goal] ?? r.goal,
+          kPaceLabels[r.pace] ?? r.pace,
+          _fmtTime(r.updatedAt),
+        ],
+    ]);
+  }
+
+  /// 用户自建食物。换机后丢失的话，用户建过的常吃项得重新一个个录入。
+  String buildCustomFoodCsv(Iterable<CustomFood> rows) {
+    return _assemble(_customFoodHeader, [
+      for (final r in rows)
+        [
+          r.code,
+          r.name,
+          _num(r.kcalPer100g),
+          _num(r.proteinPer100g),
+          _num(r.fatPer100g),
+          _num(r.carbPer100g),
+          _num(r.unitGrams),
+          r.unitName,
+          r.category,
+          _fmtTime(r.createdAt),
+        ],
+    ]);
+  }
+
+  /// 每日热量预算快照。它是"历史某天为什么给我这个数"的凭证，
+  /// 用同样的档案重算未必一致（档案改过），所以按天留存必须备份。
+  String buildCalorieBudgetCsv(Iterable<CalorieBudgetRow> rows) {
+    final sorted = [...rows]..sort((a, b) => a.date.compareTo(b.date));
+    return _assemble(_calorieBudgetHeader, [
+      for (final r in sorted)
+        [
+          _fmtDate(r.date),
+          _num(r.bmr),
+          _num(r.tdee),
+          _num(r.intakeTarget),
+          _num(r.proteinG),
+          _num(r.fatG),
+          _num(r.carbG),
+          r.formula,
+        ],
+    ]);
+  }
+
   // ---------- 导出（IO） ----------
 
-  /// 把五类数据各导一个文件到 [outDir]，返回写入路径
-  /// （顺序：体重 / 运动 / 饮食 / 经期周期 / 经期逐日）。
+  /// 把八类数据各导一个文件到 [outDir]，返回写入路径
+  /// （顺序：体重 / 运动 / 饮食 / 经期周期 / 经期逐日 /
+  ///   身体档案 / 自定义食物 / 热量预算）。
   ///
   /// 为什么把经期也纳入：Gate 2 的验收是「导出 → 清空 → 导入 往返一致」，
   /// 只导减肥数据的话，换机后经期历史（产品的另一半）会整体丢失。
@@ -178,6 +307,9 @@ class ExportService {
     final meals = await db.select(db.mealLogs).get();
     final cycles = await db.select(db.periodCycles).get();
     final days = await db.select(db.dailyRecords).get();
+    final profiles = await db.select(db.bodyProfiles).get();
+    final customFoods = await db.select(db.customFoods).get();
+    final budgets = await db.select(db.calorieBudgets).get();
 
     Future<File> write(String name, String content) async {
       final f = File('${outDir.path}${Platform.pathSeparator}$name');
@@ -196,8 +328,65 @@ class ExportService {
       await write(
           'yueji_period_cycles_$stamp.csv', buildPeriodCycleCsv(cycles)),
       await write('yueji_period_days_$stamp.csv', buildPeriodDayCsv(days)),
+      await write(
+          'yueji_body_profile_$stamp.csv', buildBodyProfileCsv(profiles)),
+      await write(
+          'yueji_custom_foods_$stamp.csv', buildCustomFoodCsv(customFoods)),
+      await write(
+          'yueji_calorie_budgets_$stamp.csv', buildCalorieBudgetCsv(budgets)),
     ];
   }
+
+  /// 一次性返回所有 CSV 内容（不落盘），供 BackupService 打进 ZIP。
+  ///
+  /// 返回 `文件名 → 内容`，内容已含 UTF-8 BOM 与 CRLF，可直接写入文件。
+  Future<Map<String, String>> buildAllCsv(
+    AppDatabase db, {
+    String stamp = '',
+  }) async {
+    final s = stamp.isEmpty ? _stamp(DateTime.now()) : stamp;
+    final weights = await db.select(db.weightLogs).get();
+    final exercises = await db.select(db.exerciseLogs).get();
+    final meals = await db.select(db.mealLogs).get();
+    final cycles = await db.select(db.periodCycles).get();
+    final days = await db.select(db.dailyRecords).get();
+    final profiles = await db.select(db.bodyProfiles).get();
+    final customFoods = await db.select(db.customFoods).get();
+    final budgets = await db.select(db.calorieBudgets).get();
+
+    return {
+      'yueji_weight_$s.csv': buildWeightCsv(weights),
+      'yueji_exercise_$s.csv': buildExerciseCsv(exercises),
+      'yueji_meal_$s.csv': buildMealCsv(meals),
+      'yueji_period_cycles_$s.csv': buildPeriodCycleCsv(cycles),
+      'yueji_period_days_$s.csv': buildPeriodDayCsv(days),
+      'yueji_body_profile_$s.csv': buildBodyProfileCsv(profiles),
+      'yueji_custom_foods_$s.csv': buildCustomFoodCsv(customFoods),
+      'yueji_calorie_budgets_$s.csv': buildCalorieBudgetCsv(budgets),
+    };
+  }
+
+  /// 各表当前条数，用于在 UI 上告诉用户"这次备份到底带走了什么"。
+  Future<Map<String, int>> countAll(AppDatabase db) async {
+    Future<int> n(Future<int> Function() f) => f();
+    return {
+      '体重': await n(() async => (await db.select(db.weightLogs).get()).length),
+      '运动': await n(() async => (await db.select(db.exerciseLogs).get()).length),
+      '饮食': await n(() async => (await db.select(db.mealLogs).get()).length),
+      '经期周期': await n(() async => (await db.select(db.periodCycles).get()).length),
+      '逐日记录': await n(() async => (await db.select(db.dailyRecords).get()).length),
+      '身体档案': await n(() async => (await db.select(db.bodyProfiles).get()).length),
+      '自定义食物': await n(() async => (await db.select(db.customFoods).get()).length),
+      '热量预算': await n(() async => (await db.select(db.calorieBudgets).get()).length),
+    };
+  }
+
+  static String _stamp(DateTime now) =>
+      '${now.year}'
+      '${now.month.toString().padLeft(2, '0')}'
+      '${now.day.toString().padLeft(2, '0')}_'
+      '${now.hour.toString().padLeft(2, '0')}'
+      '${now.minute.toString().padLeft(2, '0')}';
 
   // ---------- 内部 ----------
 

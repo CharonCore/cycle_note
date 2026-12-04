@@ -80,7 +80,7 @@ void main() {
   });
 
   group('往返一致（Gate 2）', () {
-    test('五类数据导出 → 清空 → 导入后逐字段一致', () async {
+    test('八类数据导出 → 清空 → 导入后逐字段一致', () async {
       // ---- 造数据 ----
       await db.into(db.weightLogs).insert(WeightLogsCompanion.insert(
             recordedAt: DateTime(2026, 9, 2, 8, 30),
@@ -124,7 +124,7 @@ void main() {
 
       // ---- 导出 ----
       final files = await const ExportService().exportAll(db, tmp);
-      expect(files, hasLength(5));
+      expect(files, hasLength(8));
 
       // ---- 清空 ----
       await db.delete(db.weightLogs).go();

@@ -42,7 +42,19 @@ class CsvTable {
   }
 }
 
-enum ImportKind { weight, exercise, meal, periodCycle, periodDay, unknown }
+enum ImportKind {
+  weight,
+  exercise,
+  meal,
+  periodCycle,
+  periodDay,
+
+  // 2026-12-04 补齐：设置类数据，换机后没有就得重填
+  bodyProfile,
+  customFood,
+  calorieBudget,
+  unknown,
+}
 
 /// 导入统计。
 class ImportReport {
@@ -134,9 +146,21 @@ class ImportService {
     return CsvTable(header: rows.first, rows: rows.sublist(1));
   }
 
-  /// 按表头签名识别文件类型（顺序敏感：经期表头最独特，先判）。
+  /// 按表头签名识别文件类型（顺序敏感：最独特的表头先判）。
   static ImportKind detect(CsvTable table) {
     final h = table.header.map((e) => e.trim()).toSet();
+    // 身体档案：有「性别」+「身高(cm)」，与其他表无重叠
+    if (h.contains('性别') && h.contains('身高(cm)')) {
+      return ImportKind.bodyProfile;
+    }
+    // 自定义食物：有「编码」+「热量(kcal/100g)」
+    if (h.contains('编码') && h.contains('热量(kcal/100g)')) {
+      return ImportKind.customFood;
+    }
+    // 热量预算：有「BMR(kcal)」或「TDEE(kcal)」
+    if (h.contains('BMR(kcal)') || h.contains('TDEE(kcal)')) {
+      return ImportKind.calorieBudget;
+    }
     if (h.contains('开始日期')) return ImportKind.periodCycle;
     if (h.contains('经期日')) return ImportKind.periodDay;
     if (h.contains('体重(kg)')) return ImportKind.weight;
@@ -180,6 +204,15 @@ class ImportService {
             await _importExercises(db, table, imported, skipped, messages, name);
           case ImportKind.meal:
             await _importMeals(db, table, imported, skipped, messages, name);
+          case ImportKind.bodyProfile:
+            await _importBodyProfile(
+                db, table, imported, skipped, messages, name);
+          case ImportKind.customFood:
+            await _importCustomFoods(
+                db, table, imported, skipped, messages, name);
+          case ImportKind.calorieBudget:
+            await _importCalorieBudgets(
+                db, table, imported, skipped, messages, name);
           case ImportKind.unknown:
             break;
         }
@@ -199,8 +232,191 @@ class ImportService {
         ImportKind.weight => 2,
         ImportKind.exercise => 3,
         ImportKind.meal => 4,
-        ImportKind.unknown => 5,
+        // 设置类放在流水之后：它们不依赖任何记录
+        ImportKind.bodyProfile => 5,
+        ImportKind.customFood => 6,
+        ImportKind.calorieBudget => 7,
+        ImportKind.unknown => 8,
       };
+
+  // ---------------- 设置类数据导入（2026-12-04 新增） ----------------
+
+  /// 身体档案：单行表（id 固定 = 1）。
+  ///
+  /// 策略：**有则覆盖**。档案是一组"当前状态"，不是历史流水，
+  /// 合并没有意义（两台的年龄/身高不可能都对）。导入方是用户主动选的文件，
+  /// 覆盖符合"恢复备份"的直觉。
+  Future<void> _importBodyProfile(
+    AppDatabase db,
+    CsvTable table,
+    Map<ImportKind, int> imported,
+    Map<ImportKind, int> skipped,
+    List<String> messages,
+    String fileName,
+  ) async {
+    if (table.rows.isEmpty) {
+      _inc(skipped, ImportKind.bodyProfile);
+      return;
+    }
+    final row = table.rows.first;
+    final sex = _reverseLookup(
+      table.cell(row, '性别'),
+      const {'male': '男', 'female': '女'},
+      'female',
+    );
+    final age = int.tryParse(table.cell(row, '年龄') ?? '');
+    final height = double.tryParse(table.cell(row, '身高(cm)') ?? '');
+    final startKg = double.tryParse(table.cell(row, '起始体重(kg)') ?? '');
+    if (age == null || height == null || startKg == null) {
+      _inc(skipped, ImportKind.bodyProfile);
+      messages.add('$fileName：身体档案有一项必填值无法解析，整行跳过');
+      return;
+    }
+    final activity = _reverseLookup(
+      table.cell(row, '活动水平'),
+      const {
+        'sedentary': '久坐',
+        'light': '轻度活动',
+        'moderate': '中度活动',
+        'active': '高强度',
+        'veryActive': '极高强度',
+      },
+      'moderate',
+    );
+    final goal = _reverseLookup(
+      table.cell(row, '目标'),
+      const {'lose': '减脂', 'maintain': '维持', 'gain': '增重'},
+      'lose',
+    );
+    final pace = _reverseLookup(
+      table.cell(row, '节奏'),
+      const {'gentle': '温和', 'standard': '标准', 'aggressive': '激进'},
+      'standard',
+    );
+
+    await db.into(db.bodyProfiles).insertOnConflictUpdate(
+          BodyProfilesCompanion.insert(
+            id: const Value(1),
+            sex: sex,
+            age: age,
+            heightCm: height,
+            startWeightKg: startKg,
+            activityLevel: activity,
+            bodyFatPercent:
+                Value(double.tryParse(table.cell(row, '体脂率(%)') ?? '')),
+            targetWeightKg:
+                Value(double.tryParse(table.cell(row, '目标体重(kg)') ?? '')),
+            goal: Value(goal),
+            pace: Value(pace),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+    _inc(imported, ImportKind.bodyProfile);
+  }
+
+  /// 自定义食物：按 code 去重（code 本身是全局唯一标识）。
+  Future<void> _importCustomFoods(
+    AppDatabase db,
+    CsvTable table,
+    Map<ImportKind, int> imported,
+    Map<ImportKind, int> skipped,
+    List<String> messages,
+    String fileName,
+  ) async {
+    final existing = await db.select(db.customFoods).get();
+    final codes = {for (final r in existing) r.code};
+
+    for (final row in table.rows) {
+      final code = table.cell(row, '编码');
+      final name = table.cell(row, '名称');
+      final kcal = double.tryParse(table.cell(row, '热量(kcal/100g)') ?? '');
+      if (code == null || name == null || kcal == null) {
+        _inc(skipped, ImportKind.customFood);
+        messages.add('$fileName：跳过一条自定义食物（编码/名称/热量无法解析）');
+        continue;
+      }
+      if (codes.contains(code)) {
+        _inc(skipped, ImportKind.customFood);
+        continue;
+      }
+      codes.add(code);
+      await db.into(db.customFoods).insert(
+            CustomFoodsCompanion.insert(
+              code: code,
+              name: name,
+              kcalPer100g: kcal,
+              proteinPer100g: Value(
+                  double.tryParse(table.cell(row, '蛋白质(g/100g)') ?? '') ?? 0),
+              fatPer100g: Value(
+                  double.tryParse(table.cell(row, '脂肪(g/100g)') ?? '') ?? 0),
+              carbPer100g: Value(
+                  double.tryParse(table.cell(row, '碳水(g/100g)') ?? '') ?? 0),
+              unitGrams:
+                  Value(double.tryParse(table.cell(row, '一份克数') ?? '') ?? 100),
+              unitName: Value(table.cell(row, '一份名称') ?? '份'),
+              category: Value(table.cell(row, '分类') ?? 'custom'),
+            ),
+          );
+      _inc(imported, ImportKind.customFood);
+    }
+  }
+
+  /// 每日热量预算：按 date（日粒度）去重。
+  Future<void> _importCalorieBudgets(
+    AppDatabase db,
+    CsvTable table,
+    Map<ImportKind, int> imported,
+    Map<ImportKind, int> skipped,
+    List<String> messages,
+    String fileName,
+  ) async {
+    final existing = await db.select(db.calorieBudgets).get();
+    final days = {for (final r in existing) _dateOnly(r.date)};
+
+    for (final row in table.rows) {
+      final day = _parseDate(table.cell(row, '日期'));
+      if (day == null) {
+        _inc(skipped, ImportKind.calorieBudget);
+        messages.add('$fileName：跳过一行热量预算（日期无法解析）');
+        continue;
+      }
+      if (days.contains(day)) {
+        _inc(skipped, ImportKind.calorieBudget);
+        continue;
+      }
+      days.add(day);
+      await db.into(db.calorieBudgets).insert(
+            CalorieBudgetsCompanion.insert(
+              date: day,
+              bmr: double.tryParse(table.cell(row, 'BMR(kcal)') ?? '') ?? 0,
+              tdee: double.tryParse(table.cell(row, 'TDEE(kcal)') ?? '') ?? 0,
+              intakeTarget:
+                  double.tryParse(table.cell(row, '摄入目标(kcal)') ?? '') ?? 0,
+              proteinG: double.tryParse(table.cell(row, '蛋白质(g)') ?? '') ?? 0,
+              fatG: double.tryParse(table.cell(row, '脂肪(g)') ?? '') ?? 0,
+              carbG: double.tryParse(table.cell(row, '碳水(g)') ?? '') ?? 0,
+              formula: Value(
+                  table.cell(row, '公式') ?? 'Mifflin-St Jeor'),
+            ),
+          );
+      _inc(imported, ImportKind.calorieBudget);
+    }
+  }
+
+  /// 把导出时用的中文标签反查回代码；查不到就用 fallback。
+  static String _reverseLookup(
+    String? label,
+    Map<String, String> codeToLabel,
+    String fallback,
+  ) {
+    if (label == null) return fallback;
+    for (final e in codeToLabel.entries) {
+      if (e.value == label.trim()) return e.key;
+    }
+    // 也可能是导出文件被手工改成了代码本身
+    if (codeToLabel.containsKey(label.trim())) return label.trim();
+    return fallback;
+  }
 
   Future<void> _importWeights(
     AppDatabase db,

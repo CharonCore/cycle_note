@@ -1,8 +1,8 @@
 {
-  "version": "1.1.3",
-  "notes": "视觉与品牌升级：全新应用图标与启动图、主题色重构；日历补记流程优化；趋势页与今日卡片布局调整",
-  "apkUrl": "https://github.com/CharonCore/cycle_note/releases/download/v1.1.3/yueji-1.1.3-arm64.apk",
-  "sha256": "c45e0fde101bdc61120502541bb1fa30c4b2cca73fcc665ab149d173b28a2323",
-  "size": 31867549,
-  "publishedAt": "2026-12-04T11:39:16Z"
+  "version": "1.1.4",
+  "notes": "数据管理重构：导出改为 ZIP 备份包（SAF 自选保存位置，卸载不丢）；补齐身体档案/自定义食物/热量预算三类数据；导入支持 ZIP 与 CSV",
+  "apkUrl": "https://github.com/CharonCore/cycle_note/releases/download/v1.1.4/yueji-1.1.4-arm64.apk",
+  "sha256": "03f17d4da3a674b5f549593846fea4248ee8c7e52bdf2ae979a956e21a7f01f9",
+  "size": 32588993,
+  "publishedAt": "2026-12-04T12:30:52Z"
 }

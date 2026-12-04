@@ -22,6 +22,7 @@ import '../../../core/database/db_backup.dart';
 import '../../../core/database/encrypted_database_opener.dart';
 import '../../../core/widgets/surface/soft_card.dart';
 import '../../../data/local/database/database_provider.dart';
+import '../../weight_loss/services/backup_service.dart';
 import '../../weight_loss/services/export_service.dart';
 import '../../weight_loss/services/import_service.dart';
 
@@ -83,6 +84,137 @@ class _ExportPageState extends ConsumerState<ExportPage> {
       });
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('导出失败：$e')));
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  /// 导出完整备份 ZIP，经系统 SAF 让用户选保存位置。
+  ///
+  /// 这是「真备份」：文件落在用户自己选的地方（下载目录 / 网盘 / SD 卡），
+  /// 卸载 App 不会跟着消失。旧的 CSV 直写 App 私有目录只适合升级回滚。
+  Future<void> _exportZip() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _running = true;
+      _result = null;
+      _report = null;
+    });
+
+    try {
+      final result = await const BackupService()
+          .exportAndSave(ref.read(appDatabaseProvider));
+      if (!mounted) return;
+
+      if (result == null) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('已取消保存')),
+        );
+        return;
+      }
+
+      final countsText = result.counts.entries
+          .where((e) => e.value > 0)
+          .map((e) => '${e.key} ${e.value}')
+          .join(' · ');
+
+      setState(() {
+        _result = result.saved
+            ? '已保存：${result.fileName}\n'
+                '大小：${(result.bytes.length / 1024).toStringAsFixed(1)} KB\n'
+                '记录：${result.totalRecords} 条\n'
+                '$countsText'
+            : '已生成但未保存：${result.fileName}';
+      });
+
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            result.saved
+                ? '备份已保存（${result.totalRecords} 条记录）'
+                : '未保存：用户取消了位置选择',
+          ),
+        ),
+      );
+    } on BackupException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('备份失败：${e.message}')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('备份失败：$e')));
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  /// 从用户选的备份 ZIP 恢复数据。
+  ///
+  /// 先把 ZIP 内容落到临时目录，再复用 ImportService 的解析/去重逻辑，
+  /// 这样「ZIP 恢复」和「CSV 直接导入」走的是同一条写入路径，
+  /// 不会出现两套行为。
+  Future<void> _importZip() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _running = true;
+      _result = null;
+      _report = null;
+    });
+
+    try {
+      final files = await const BackupService().pickAndUnzip();
+      if (!mounted) return;
+      if (files == null) {
+        messenger.showSnackBar(const SnackBar(content: Text('已取消选择')));
+        return;
+      }
+
+      final manifest = BackupService.parseManifest(files);
+      final csvs = files.entries.where((e) => e.key.endsWith('.csv')).toList();
+      if (csvs.isEmpty) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('备份包里没有数据文件')),
+        );
+        return;
+      }
+
+      // 落到临时目录，交给 ImportService（复用现有解析与去重）
+      final tmpDir = await getTemporaryDirectory();
+      final importDir = Directory(
+        '${tmpDir.path}/backup_import_${DateTime.now().millisecondsSinceEpoch}',
+      );
+      await importDir.create(recursive: true);
+
+      final local = <File>[];
+      for (final e in csvs) {
+        final f = File('${importDir.path}/${e.key}');
+        await f.writeAsString(e.value);
+        local.add(f);
+      }
+
+      final report = await const ImportService()
+          .importFiles(ref.read(appDatabaseProvider), local);
+      if (!mounted) return;
+
+      ref.invalidate(appDatabaseProvider);
+      setState(() => _report = report);
+
+      final exportedAt = manifest?['exportedAt'];
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '已从备份恢复 ${report.totalImported} 条'
+            '${report.totalSkipped > 0 ? '，跳过 ${report.totalSkipped} 条' : ''}'
+            '${exportedAt is String ? '（备份于 $exportedAt）' : ''}',
+          ),
+        ),
+      );
+
+      // 临时文件用完就删（数据已经进库）
+      try {
+        await importDir.delete(recursive: true);
+      } catch (_) {}
+    } on BackupException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('恢复失败：${e.message}')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('恢复失败：$e')));
     } finally {
       if (mounted) setState(() => _running = false);
     }
@@ -300,18 +432,40 @@ class _ExportPageState extends ConsumerState<ExportPage> {
         ),
         children: [
           Text(
-            '导出为 CSV（UTF-8，Excel 可直接打开），不自动上传任何服务器。'
-            '换手机时：旧机导出 → 新机导入。',
+            '完整备份会打包 8 类数据为 ZIP，由你在系统对话框里选保存位置'
+            '（下载目录 / 网盘 / SD 卡都行）。文件归你所有，卸载 App 不会删除。',
             style: AppTokens.body.copyWith(
               color: scheme.onSurface.withAlpha(150),
             ),
           ),
           const SizedBox(height: AppTokens.cardGap),
 
+          // ---- 主路径：完整备份 ZIP ----
           FilledButton.icon(
+            onPressed: _running ? null : _exportZip,
+            icon: const Icon(Icons.archive_outlined),
+            label: Text(_running ? '处理中…' : '导出完整备份（ZIP）'),
+          ),
+          const SizedBox(height: AppTokens.spaceS),
+          FilledButton.tonalIcon(
+            onPressed: _running ? null : _importZip,
+            icon: const Icon(Icons.unarchive_outlined),
+            label: const Text('从备份包恢复'),
+          ),
+
+          const SizedBox(height: AppTokens.spaceL),
+          Text(
+            '以下为兼容旧版与手工排查用：',
+            style: AppTokens.caption.copyWith(
+              color: scheme.onSurface.withAlpha(130),
+            ),
+          ),
+          const SizedBox(height: AppTokens.spaceS),
+
+          OutlinedButton.icon(
             onPressed: _running ? null : _export,
-            icon: const Icon(Icons.download_outlined),
-            label: Text(_running ? '处理中…' : '导出全部记录（5 个 CSV）'),
+            icon: const Icon(Icons.table_chart_outlined),
+            label: Text(_running ? '处理中…' : '导出 CSV 到本机（8 个文件）'),
           ),
           const SizedBox(height: AppTokens.spaceS),
           OutlinedButton.icon(
@@ -370,8 +524,11 @@ class _ExportPageState extends ConsumerState<ExportPage> {
       ImportKind.weight: '体重',
       ImportKind.exercise: '运动',
       ImportKind.meal: '饮食',
-      ImportKind.periodCycle: '经期',
+      ImportKind.periodCycle: '经期周期',
       ImportKind.periodDay: '逐日记录',
+      ImportKind.bodyProfile: '身体档案',
+      ImportKind.customFood: '自定义食物',
+      ImportKind.calorieBudget: '热量预算',
     };
     final lines = <String>[];
     // imported 与 skipped 的键可能不重合（全跳过时 imported 为空），取并集
