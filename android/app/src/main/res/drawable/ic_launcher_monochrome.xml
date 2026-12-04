@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ 单色主题图标：弯月女性柔和轮廓 + 星月能量环 + 三颗周期珍珠点 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 外围纤细星月能量环 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68.5,33.2 A24.5,24.5 0 1,1 58.2,29.9"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.1" />
+    <!-- 右上三颗珍珠周期节点 -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M61.8,30.8 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M66.2,33.0 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M70.4,36.2 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" />
+    <!-- 弯月女性剪影主体 -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M53.5,34.5 C40.5,35.2 32.8,45.6 34.6,58.5 C36.3,70.2 47.4,77.2 59.8,74.2 C65.8,72.8 70.6,68.8 73.2,63.8 C67.6,68.2 59.6,69.8 52.8,66.8 C48.2,64.8 45.8,60.2 46.8,56.2 C47.5,53.6 49.8,52.6 52.2,53.5 C54.8,54.4 56.5,53.8 57.2,51.8 C57.6,50.6 58.6,49.8 59.8,49.2 C58.2,47.6 57.6,45.6 58.4,43.2 C59.4,40.0 57.8,34.8 53.5,34.5 Z" />
+    <!-- 飘逸丝带弧线 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33.2,64.8 C42.8,72.6 57.2,54.8 75.2,58.6"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+</vector>

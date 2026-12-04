@@ -1,4 +1,4 @@
-﻿// lib/core/widgets/charts/stat_ring.dart
+// lib/core/widgets/charts/stat_ring.dart
 //
 // 三段弧热量环：预算（底轨）/ 摄入（主弧）/ 运动（内圈细弧）。
 //
@@ -6,6 +6,7 @@
 //   · 超预算时主弧变 calorieOver（橙），**不是红色**
 //   · 所有颜色取自 context.colors，组件内不得出现 Color(0x...)
 //   · 组件纯展示，不读 Provider、不查库
+//   · 数据更新时从旧进度平滑补间至新进度，颜色同样平滑过渡
 //
 // 除零保护：budget <= 0 时只画底轨，不做除法。
 
@@ -40,6 +41,7 @@ class StatRing extends StatelessWidget {
 
   final double size;
   final double strokeWidth;
+
   /// 运动弧颜色。默认取 AppColors.exercise（蓝），与摄入弧（绿）区分开。
   final Color? burnColor;
 
@@ -73,24 +75,66 @@ class StatRing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final mainColor = resolveArcColor(colors);
+    final targetColor = resolveArcColor(colors);
+    final trackColor = budget > 0 ? colors.brand.withAlpha(26) : colors.track;
+    final effectiveBurnColor = burnColor ?? colors.exercise;
 
-    final ring = SizedBox(
-      width: size,
-      height: size,
-      child: animate
-          ? TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: 1),
-              duration: AppTokens.durBase,
+    final Widget ring;
+    if (!animate) {
+      ring = SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          size: Size.square(size),
+          painter: _RingPainter(
+            intakeProgress: _intakeProgress,
+            burnProgress: _burnProgress,
+            mainColor: targetColor,
+            trackColor: trackColor,
+            burnColor: effectiveBurnColor,
+            strokeWidth: strokeWidth,
+          ),
+        ),
+      );
+    } else {
+      // 真实增量补间：首次从 0 展开，后续摄入/运动变化时从上次进度平滑过渡到新进度
+      ring = SizedBox(
+        width: size,
+        height: size,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0, end: _intakeProgress),
+          duration: AppTokens.durPage,
+          curve: AppTokens.curve,
+          builder: (context, animIntake, _) {
+            return TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: _burnProgress),
+              duration: AppTokens.durPage,
               curve: AppTokens.curve,
-              builder: (context, t, _) => _buildCanvas(
-                colors: colors,
-                mainColor: mainColor,
-                factor: t,
-              ),
-            )
-          : _buildCanvas(colors: colors, mainColor: mainColor, factor: 1),
-    );
+              builder: (context, animBurn, _) {
+                return TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(begin: targetColor, end: targetColor),
+                  duration: AppTokens.durBase,
+                  curve: AppTokens.curve,
+                  builder: (context, animColor, _) {
+                    return CustomPaint(
+                      size: Size.square(size),
+                      painter: _RingPainter(
+                        intakeProgress: animIntake,
+                        burnProgress: animBurn,
+                        mainColor: animColor ?? targetColor,
+                        trackColor: trackColor,
+                        burnColor: effectiveBurnColor,
+                        strokeWidth: strokeWidth,
+                      ),
+                    );
+                  },
+                );
+              },
+            );
+          },
+        ),
+      );
+    }
 
     return Semantics(
       label: '热量环',
@@ -116,27 +160,6 @@ class StatRing extends StatelessWidget {
         ? '，已超出 ${overshoot.round()} 千卡'
         : '，还可摄入 ${remain.round()} 千卡');
     return buf.toString();
-  }
-
-  Widget _buildCanvas({
-    required AppColors colors,
-    required Color mainColor,
-    required double factor,
-  }) {
-    return CustomPaint(
-      size: Size.square(size),
-      painter: _RingPainter(
-        intakeProgress: _intakeProgress * factor,
-        burnProgress: _burnProgress * factor,
-        mainColor: mainColor,
-        // 有预算时底轨用品牌色的淡影（"容量"的感觉），没有预算才用中性轨。
-        // 之所以不用纯灰：0 摄入时整环是灰的，首屏看起来像"没数据"。
-        trackColor: budget > 0 ? colors.brand.withAlpha(26) : colors.track,
-        // 运动弧单独用 exercise（蓝）：摄入弧是 calorieOk（绿），同色会糊成一条
-        burnColor: burnColor ?? colors.exercise,
-        strokeWidth: strokeWidth,
-      ),
-    );
   }
 }
 
@@ -219,4 +242,3 @@ class _RingPainter extends CustomPainter {
         old.strokeWidth != strokeWidth;
   }
 }
-

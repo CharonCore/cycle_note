@@ -10,6 +10,7 @@
 //   · 颜色只从 AppColors.heroStart/heroEnd 取，深浅色各一套（R10）。
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_tokens.dart';
@@ -20,6 +21,7 @@ class GradientHeader extends StatelessWidget {
     required this.child,
     this.padding,
     this.bottomRadius = AppTokens.radiusXxl,
+    this.gradientColors,
   });
 
   final Widget child;
@@ -30,9 +32,15 @@ class GradientHeader extends StatelessWidget {
 
   final double bottomRadius;
 
+  /// 可选自定义渐变起止色（如今日页按生理阶段柔和换色）；为空时默认取 heroStart/heroEnd。
+  final List<Color>? gradientColors;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final activeColors = (gradientColors != null && gradientColors!.length >= 2)
+        ? gradientColors!
+        : [colors.heroStart, colors.heroEnd];
     final effectivePadding = padding ??
         EdgeInsets.fromLTRB(
           AppTokens.pagePadding,
@@ -41,33 +49,38 @@ class GradientHeader extends StatelessWidget {
           AppTokens.spaceXxl + AppTokens.spaceL,
         );
 
-    return ClipRRect(
-      borderRadius: BorderRadius.vertical(
-        bottom: Radius.circular(bottomRadius),
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [colors.heroStart, colors.heroEnd],
-          ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: ClipRRect(
+        borderRadius: BorderRadius.vertical(
+          bottom: Radius.circular(bottomRadius),
         ),
-        child: Stack(
-          children: [
-            // 右上 / 左下两枚光斑：给纯渐变一点呼吸感，避免"色块感"
-            Positioned(
-              top: -60,
-              right: -30,
-              child: _Blob(size: 160, color: Colors.white.withAlpha(26)),
+        child: AnimatedContainer(
+          duration: AppTokens.durPage,
+          curve: AppTokens.curve,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: activeColors,
             ),
-            Positioned(
-              bottom: -70,
-              left: -20,
-              child: _Blob(size: 140, color: Colors.white.withAlpha(18)),
-            ),
-            Padding(padding: effectivePadding, child: child),
-          ],
+          ),
+          child: Stack(
+            children: [
+              // 右上 / 左下两枚光斑：给纯渐变一点呼吸感，避免"色块感"
+              Positioned(
+                top: -60,
+                right: -30,
+                child: _Blob(size: 160, color: Colors.white.withAlpha(26)),
+              ),
+              Positioned(
+                bottom: -70,
+                left: -20,
+                child: _Blob(size: 140, color: Colors.white.withAlpha(18)),
+              ),
+              Padding(padding: effectivePadding, child: child),
+            ],
+          ),
         ),
       ),
     );

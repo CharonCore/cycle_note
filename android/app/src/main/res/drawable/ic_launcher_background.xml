@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自适应图标背景：与位图图标同色系的玫瑰渐变 -->
+<!-- 自适应图标背景：与方案 1（星月珍珠 · 梦幻粉紫玫瑰）完全同源的斜向渐变 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <gradient
         android:angle="315"
-        android:startColor="#F4B6C2"
-        android:endColor="#C2545E"
+        android:startColor="#F699A7"
+        android:centerColor="#DF9AD5"
+        android:endColor="#AAB8F6"
         android:type="linear" />
 </shape>

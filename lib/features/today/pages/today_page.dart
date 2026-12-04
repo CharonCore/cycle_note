@@ -1,28 +1,24 @@
 // lib/features/today/pages/today_page.dart
 //
-// 「今日」—— 唯一 daily hub。
+// 「今日」—— 唯一 daily hub（经期节律 + 轻盈减脂双轨首屏）。
 //
-// 结构（2026-11 视觉升级，参考美柚首页的信息顺序）：
-//   1. 渐变头：今天几号 + 我现在处于哪个阶段（一句话结论）
-//   2. 热量环（首屏唯一的大数字）
-//   3. 今日明细（余额怎么来的）
-//   4. 今天吃什么（四餐，点一下就能记）
-//   5. 快捷入口（体重 / 运动 / 饮食 / 经期）
-//   6. 洞察条（当前阶段能说什么就说什么）
-//   7. 经期操作（在经期中才出现经量选择）+ 主按钮
-//
-// 约束（沿用原任务卡）：
-//   · 不直接访问数据库，全部经 Provider/Repository（AGENTS.md §3）
-//   · 颜色全部来自 context.colors（R10）
-//   · 空状态用统一 EmptyState 组件
+// 结构（2026-12 视觉与交互升级）：
+//   1. 阶段氛围渐变头：随经期 / 易孕 / 排卵 / 普通期柔和换色 + 内嵌一键经期操作胶囊
+//   2. 经量快记卡（仅经期中置顶出现，补齐 U4 未选提示与水滴图标）
+//   3. 今日能量仪（合并热量环 + 预算/摄入/运动三项明细为紧凑单卡，点击直达）
+//   4. 今天吃什么（四餐卡 + 清晰「+ 记X餐」胶囊 + 餐单直达）
+//   5. 快捷记录（记体重 / 记运动 / 记饮食 / 经期，带实时状态微提示）
+//   6. 今日洞察条
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/widgets/feedback/empty_state.dart';
+import '../../../core/widgets/feedback/skeleton_box.dart';
 import '../../../core/widgets/input/quick_action_grid.dart';
 import '../../../core/widgets/input/quick_action_sheet.dart';
 import '../../../core/widgets/surface/gradient_header.dart';
@@ -31,9 +27,9 @@ import '../../period/data/period_tables.dart';
 import '../../period/providers/period_providers.dart';
 import '../../period/services/period_prediction_service.dart';
 import '../../weight_loss/pages/food_log_page.dart' show recordMealFlow;
+import '../../weight_loss/providers/weight_loss_providers.dart';
 import '../../weight_loss/widgets/weight_input.dart';
 import '../widgets/calorie_ring_card.dart';
-import '../widgets/daily_summary_card.dart';
 import '../widgets/insight_bar.dart';
 import '../widgets/meal_slots_card.dart';
 
@@ -47,12 +43,12 @@ class TodayPage extends ConsumerWidget {
     final prediction = ref.watch(predictionProvider);
     final periodDay = ref.watch(currentPeriodDayProvider);
     final todayRecord = ref.watch(todayRecordProvider).valueOrNull;
+    final latestWeight = ref.watch(latestWeightProvider).valueOrNull;
+    final energy = ref.watch(todayEnergyProvider).valueOrNull;
 
     final inPeriod = periodDay != null;
 
     // 「今天已经点过结束」的判定：最近一段经期的 endDate == 今天。
-    // 没有它的时候，用户点完「经期结束了」页面毫无变化（数据是对的，
-    // 因为今天仍算经期日），会以为没点上而反复点 —— 2026-11 走查发现。
     final now = DateTime.now();
     final today0 = DateTime(now.year, now.month, now.day);
     final endedToday = cyclesAsync.valueOrNull?.any((c) {
@@ -62,10 +58,17 @@ class TodayPage extends ConsumerWidget {
         }) ??
         false;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final headerGradient = _phaseGradient(
+      phase: inPeriod ? CyclePhase.menstrual : phase,
+      colors: context.colors,
+      isDark: isDark,
+    );
+
     return Scaffold(
       // 渐变头自己承担顶部安全区，所以不要 AppBar，也不给 body 加 padding
       body: cyclesAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const TodaySkeletonView(),
         error: (e, _) => Center(
           child: Padding(
             padding: const EdgeInsets.all(AppTokens.spaceL),
@@ -76,16 +79,24 @@ class TodayPage extends ConsumerWidget {
           padding: EdgeInsets.zero,
           children: [
             GradientHeader(
+              gradientColors: headerGradient,
               child: _Header(
-                phase: phase,
+                phase: inPeriod ? CyclePhase.menstrual : phase,
                 prediction: prediction,
                 periodDay: periodDay,
                 hasCycles: cycles.isNotEmpty,
                 endedToday: endedToday,
+                onPrimaryAction: () {
+                  HapticFeedback.mediumImpact();
+                  if (endedToday) {
+                    _undoEnd(context, ref);
+                  } else {
+                    _onToggle(context, ref, inPeriod: inPeriod);
+                  }
+                },
               ),
             ),
-            // 卡片上移，压住渐变下缘 —— 这是"卡片浮在头图上"的关键，
-            // 上移量 = 渐变头多留的底部空间（spaceXxl - 4）。
+            // 卡片上移，压住渐变下缘 —— "卡片浮在头图上"的视觉层次
             Transform.translate(
               offset: const Offset(0, -(AppTokens.spaceXxl - 4)),
               child: Padding(
@@ -95,25 +106,6 @@ class TodayPage extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    CalorieRingCard(
-                      onTapEmptyAction: () => context.push('/me/body-profile'),
-                    ),
-                    const SizedBox(height: AppTokens.cardGap),
-                    const DailySummaryCard(),
-                    const SizedBox(height: AppTokens.cardGap),
-                    const MealSlotsCard(),
-                    const SizedBox(height: AppTokens.cardGap),
-                    _QuickActions(
-                      inPeriod: inPeriod,
-                      endedToday: endedToday,
-                      onUndoEnd: () => _undoEnd(context, ref),
-                      onWeight: () => _openWeightSheet(context),
-                      onPeriod: () =>
-                          _onToggle(context, ref, inPeriod: inPeriod),
-                    ),
-                    const SizedBox(height: AppTokens.cardGap),
-                    const InsightBar(),
-                    const SizedBox(height: AppTokens.cardGap),
                     if (inPeriod) ...[
                       _FlowSelector(
                         // 未记录时**不预选任何一档**：预选"无"会让用户以为
@@ -122,6 +114,7 @@ class TodayPage extends ConsumerWidget {
                             ? null
                             : FlowLevel.fromValue(todayRecord!.flowLevel),
                         onSelected: (v) async {
+                          HapticFeedback.selectionClick();
                           await ref
                               .read(periodRepositoryProvider)
                               .updateDailyIntensity(
@@ -134,30 +127,39 @@ class TodayPage extends ConsumerWidget {
                       ),
                       const SizedBox(height: AppTokens.cardGap),
                     ],
+                    CalorieRingCard(
+                      onTapEmptyAction: () => context.push('/me/body-profile'),
+                      onTapBudget: () => context.push('/me/body-profile'),
+                      onTapIntake: () => recordMealFlow(context, ref),
+                      onTapExercise: () => context.push('/me/exercise'),
+                    ),
+                    const SizedBox(height: AppTokens.cardGap),
+                    const MealSlotsCard(),
+                    const SizedBox(height: AppTokens.cardGap),
+                    _QuickActions(
+                      inPeriod: inPeriod,
+                      endedToday: endedToday,
+                      latestWeightKg: latestWeight,
+                      burnKcal: energy?.burnKcal,
+                      intakeKcal: energy?.intakeKcal,
+                      onUndoEnd: () => _undoEnd(context, ref),
+                      onWeight: () => _openWeightSheet(context),
+                      onPeriod: () =>
+                          _onToggle(context, ref, inPeriod: inPeriod),
+                    ),
+                    const SizedBox(height: AppTokens.cardGap),
+                    const InsightBar(),
                     if (cycles.isEmpty) ...[
-                      SoftCard(
-                        child: const EmptyState(
+                      const SizedBox(height: AppTokens.cardGap),
+                      const SoftCard(
+                        child: EmptyState(
                           compact: true,
                           icon: Icons.edit_calendar_outlined,
-                          title: '今天还没有记录',
-                          message: '记录第一次经期后，这里会显示周期与预测',
+                          title: '今天还没有经期记录',
+                          message: '点击上方「今天来经期了」即可开始记录你的周期',
                         ),
                       ),
-                      const SizedBox(height: AppTokens.cardGap),
                     ],
-                    _PrimaryAction(
-                      label: endedToday
-                          ? '撤销结束（改回进行中）'
-                          : (inPeriod ? '经期结束了' : '今天来经期了'),
-                      icon: endedToday
-                          ? Icons.undo
-                          : (inPeriod
-                              ? Icons.check_circle_outline
-                              : Icons.water_drop_outlined),
-                      onPressed: () => endedToday
-                          ? _undoEnd(context, ref)
-                          : _onToggle(context, ref, inPeriod: inPeriod),
-                    ),
                     const SizedBox(height: AppTokens.spaceXxl),
                     // 给底部导航留出空间：最后一屏的内容不该被导航条盖住
                     const SizedBox(height: AppTokens.spaceXxl * 2),
@@ -169,6 +171,28 @@ class TodayPage extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// 按生理周期阶段返回柔和氛围渐变（浅色明快温润、深色低饱和护眼）。
+  static List<Color> _phaseGradient({
+    required CyclePhase phase,
+    required AppColors colors,
+    required bool isDark,
+  }) {
+    if (isDark) {
+      return switch (phase) {
+        CyclePhase.menstrual => [colors.heroStart, colors.heroEnd],
+        CyclePhase.fertile => const [Color(0xFF1D4D37), Color(0xFF123023)],
+        CyclePhase.ovulation => const [Color(0xFF3E2D6E), Color(0xFF251A47)],
+        CyclePhase.normal => const [Color(0xFF5E2B36), Color(0xFF391922)],
+      };
+    }
+    return switch (phase) {
+      CyclePhase.menstrual => [colors.heroStart, colors.heroEnd],
+      CyclePhase.fertile => const [Color(0xFF5AC493), Color(0xFF2FA36B)],
+      CyclePhase.ovulation => const [Color(0xFF9F84E8), Color(0xFF7B5BD6)],
+      CyclePhase.normal => const [Color(0xFFFB96A5), Color(0xFFE36378)],
+    };
   }
 
   void _openWeightSheet(BuildContext context) {
@@ -197,13 +221,11 @@ class TodayPage extends ConsumerWidget {
     ref.invalidate(todayRecordProvider);
 
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(result.ok ? '已撤销结束，这段经期恢复为进行中' : (result.error ?? '撤销失败')),
-        ),
-      );
+    _showToast(
+      context,
+      result.ok ? '已撤销结束，这段经期恢复为进行中' : (result.error ?? '撤销失败'),
+      icon: result.ok ? Icons.undo : Icons.error_outline,
+    );
   }
 
   Future<void> _onToggle(
@@ -229,13 +251,27 @@ class TodayPage extends ConsumerWidget {
     ref.invalidate(todayRecordProvider);
 
     if (!context.mounted) return;
+    _showToast(context, message, icon: Icons.check_circle_outline);
+  }
+
+  void _showToast(BuildContext context, String message, {required IconData icon}) {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              Icon(icon, size: 18, color: Theme.of(context).colorScheme.onInverseSurface),
+              const SizedBox(width: AppTokens.spaceS),
+              Expanded(child: Text(message)),
+            ],
+          ),
+        ),
+      );
   }
 }
 
-/// 渐变头内容：日期 + 阶段结论 + 预测依据。
+/// 渐变头内容：日期 + 阶段结论 + 预测依据 + 首屏直达经期操作胶囊。
 class _Header extends StatelessWidget {
   const _Header({
     required this.phase,
@@ -243,6 +279,7 @@ class _Header extends StatelessWidget {
     required this.periodDay,
     required this.hasCycles,
     required this.endedToday,
+    required this.onPrimaryAction,
   });
 
   final CyclePhase phase;
@@ -253,36 +290,41 @@ class _Header extends StatelessWidget {
   /// 今天是否刚点过「经期结束了」（endDate == 今天）。
   final bool endedToday;
 
+  final VoidCallback onPrimaryAction;
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
 
-    // 只有 1 个周期时不给"距下次经期 N 天"这种确定性表述：
-    // 单周期误差可达 ±7 天，说得和"基于 6 个周期"一样肯定是在骗用户。
-    final thinData = prediction != null && prediction!.basedOnCycles < 2;
-
+    // 有效完整周期 < 2 时预测服务返回 null，页面绝不输出具体日期（D4）。
     final headline = endedToday
         ? '经期已在今天结束'
         : periodDay != null
             ? '经期第 $periodDay 天'
             : prediction == null
-                ? (hasCycles ? '还没到预测区间' : '开始记录你的周期')
-                : thinData
-                    ? '下次预计 ${_m(prediction!.periodStart)} 前后'
-                    : '距下次经期 ${_daysUntil(prediction!)} 天';
+                ? (hasCycles ? '数据不足，暂不预测' : '开始记录你的周期')
+                : '距下次经期 ${_daysUntil(prediction!)} 天';
 
     final detail = endedToday
-        ? '记录已保存 · 结束日设错了可以在下面撤销'
+        ? '记录已保存 · 误点结束可随时撤销'
         : prediction == null
             ? (periodDay != null
-                // 只在经期中、还没有第二次记录：别提示"记录两次"，用户已经记了
-                ? '这次经期还没结束，结束日可以之后补记'
-                : '记录两次经期后，这里会出现下次预测')
-            : thinData
-                ? '只有 1 个完整周期，日期仅供参考；再记一次会准很多'
-                : '预测 ${_m(prediction!.periodStart)} 开始 · '
-                    '置信度 ${prediction!.confidence}% · '
-                    '基于 ${prediction!.basedOnCycles} 个周期';
+                ? '数据不足，暂不预测 · 记满 2 个完整周期后开启预测'
+                : hasCycles
+                    ? '记录满 2 个完整周期后，这里会出现下次预测'
+                    : '数据不足，暂不预测 · 记录满 2 个完整周期后会出现下次预测')
+            : '预测 ${_m(prediction!.periodStart)} 开始 · '
+                '置信度 ${prediction!.confidence}% · '
+                '基于 ${prediction!.basedOnCycles} 个周期';
+
+    final actionLabel = endedToday
+        ? '撤销结束'
+        : (periodDay != null ? '经期结束了' : '今天来经期了');
+    final actionIcon = endedToday
+        ? Icons.undo
+        : (periodDay != null
+            ? Icons.check_circle_outline
+            : Icons.water_drop_outlined);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -305,7 +347,7 @@ class _Header extends StatelessWidget {
                   Text(
                     '${_weekday(now)} · ${_greeting(now)}',
                     style: AppTokens.caption.copyWith(
-                      color: Colors.white.withAlpha(200),
+                      color: Colors.white.withAlpha(205),
                     ),
                   ),
                 ],
@@ -313,20 +355,23 @@ class _Header extends StatelessWidget {
             ),
             _CircleIconButton(
               icon: Icons.calendar_month_outlined,
-              onTap: () => context.go('/calendar'),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                context.go('/calendar');
+              },
               tooltip: '打开日历',
             ),
           ],
         ),
-        const SizedBox(height: AppTokens.spaceXl),
-        // 阶段胶囊：白底 + 语义色文字，在渐变上依然清晰
+        const SizedBox(height: AppTokens.spaceL),
+        // 阶段胶囊：白底 + 语义色文字，在任意阶段渐变上都清晰可读
         Container(
           padding: const EdgeInsets.symmetric(
             horizontal: AppTokens.spaceM,
             vertical: AppTokens.spaceXs,
           ),
           decoration: BoxDecoration(
-            color: Colors.white.withAlpha(220),
+            color: Colors.white.withAlpha(232),
             borderRadius: AppTokens.borderPill,
           ),
           child: Row(
@@ -352,18 +397,60 @@ class _Header extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppTokens.spaceM),
-        Text(
-          headline,
-          style: AppTokens.display.copyWith(
-            color: Colors.white,
-            fontSize: 30,
-            height: 1.15,
+        AnimatedSwitcher(
+          duration: AppTokens.durBase,
+          switchInCurve: AppTokens.curve,
+          child: Align(
+            key: ValueKey(headline),
+            alignment: Alignment.centerLeft,
+            child: Text(
+              headline,
+              style: AppTokens.display.copyWith(
+                color: Colors.white,
+                fontSize: 28,
+                height: 1.18,
+              ),
+            ),
           ),
         ),
         const SizedBox(height: AppTokens.spaceXs),
         Text(
           detail,
-          style: AppTokens.caption.copyWith(color: Colors.white.withAlpha(205)),
+          style: AppTokens.caption.copyWith(color: Colors.white.withAlpha(212)),
+        ),
+        const SizedBox(height: AppTokens.spaceM),
+        // 首屏一键经期操作胶囊：打开 App 即可一键记录/结束/撤销，无需滑到页底
+        Material(
+          color: Colors.white.withAlpha(46),
+          borderRadius: AppTokens.borderPill,
+          child: InkWell(
+            onTap: onPrimaryAction,
+            borderRadius: AppTokens.borderPill,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.spaceL,
+                vertical: AppTokens.spaceS + 2,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: AppTokens.borderPill,
+                border: Border.all(color: Colors.white.withAlpha(90), width: 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(actionIcon, size: 17, color: Colors.white),
+                  const SizedBox(width: AppTokens.spaceS),
+                  Text(
+                    actionLabel,
+                    style: AppTokens.label.copyWith(
+                      color: Colors.white,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ],
     );
@@ -420,7 +507,6 @@ class _CircleIconButton extends StatelessWidget {
   }
 }
 
-/// 四个快捷入口。整块可点，比三个并排按钮更容易命中。
 class _QuickActions extends ConsumerWidget {
   const _QuickActions({
     required this.inPeriod,
@@ -428,6 +514,9 @@ class _QuickActions extends ConsumerWidget {
     required this.onUndoEnd,
     required this.onWeight,
     required this.onPeriod,
+    this.latestWeightKg,
+    this.burnKcal,
+    this.intakeKcal,
   });
 
   final bool inPeriod;
@@ -435,6 +524,9 @@ class _QuickActions extends ConsumerWidget {
   final VoidCallback onUndoEnd;
   final VoidCallback onWeight;
   final VoidCallback onPeriod;
+  final double? latestWeightKg;
+  final double? burnKcal;
+  final double? intakeKcal;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -453,20 +545,29 @@ class _QuickActions extends ConsumerWidget {
             QuickAction(
               icon: Icons.monitor_weight_outlined,
               label: '记体重',
+              subtitle: latestWeightKg != null
+                  ? '${latestWeightKg!.toStringAsFixed(1)} kg'
+                  : null,
               onTap: onWeight,
               tint: colors.brand,
             ),
             QuickAction(
               icon: Icons.directions_run,
               label: '记运动',
+              subtitle: (burnKcal != null && burnKcal! > 0)
+                  ? '${burnKcal!.round()} kcal'
+                  : null,
               onTap: () => context.push('/me/exercise'),
-              tint: colors.fertile,
+              tint: colors.exercise,
             ),
             QuickAction(
               icon: Icons.restaurant_outlined,
               label: '记饮食',
+              subtitle: (intakeKcal != null && intakeKcal! > 0)
+                  ? '${intakeKcal!.round()} kcal'
+                  : null,
               onTap: () => recordMealFlow(context, ref),
-              tint: colors.calorieOver,
+              tint: colors.meal,
             ),
             QuickAction(
               icon: endedToday
@@ -475,6 +576,7 @@ class _QuickActions extends ConsumerWidget {
                       ? Icons.check_circle_outline
                       : Icons.water_drop_outlined),
               label: endedToday ? '撤销结束' : (inPeriod ? '结束经期' : '来经期'),
+              subtitle: endedToday ? '今日已结' : (inPeriod ? '进行中' : null),
               onTap: endedToday ? onUndoEnd : onPeriod,
               tint: colors.period,
             ),
@@ -485,7 +587,7 @@ class _QuickActions extends ConsumerWidget {
   }
 }
 
-/// 经量选择。只在经期中出现。
+/// 经量选择。只在经期中出现，含清晰操作引导（U4）。
 class _FlowSelector extends StatelessWidget {
   const _FlowSelector({required this.current, required this.onSelected});
 
@@ -504,17 +606,30 @@ class _FlowSelector extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.water_drop_outlined, size: 16, color: colors.period),
+              Icon(Icons.water_drop_outlined, size: 17, color: colors.period),
               const SizedBox(width: AppTokens.spaceS),
               Text('今天的经量', style: AppTokens.title),
               const Spacer(),
               Text(
-                '记下来能看出规律',
+                current == null ? '未记录' : '已记：${current!.label}',
                 style: AppTokens.caption.copyWith(
-                  color: scheme.onSurface.withAlpha(110),
+                  color: current == null
+                      ? scheme.onSurface.withAlpha(115)
+                      : colors.period,
+                  fontWeight:
+                      current == null ? FontWeight.w500 : FontWeight.w600,
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: AppTokens.spaceXs),
+          Text(
+            current == null
+                ? '点一下下方任意一档就算记录，方便日后看规律'
+                : '点其他档位可随时修改今天记录',
+            style: AppTokens.caption.copyWith(
+              color: scheme.onSurface.withAlpha(125),
+            ),
           ),
           const SizedBox(height: AppTokens.spaceM),
           Wrap(
@@ -523,36 +638,20 @@ class _FlowSelector extends StatelessWidget {
             children: [
               for (final f in FlowLevel.values)
                 ChoiceChip(
+                  avatar: Icon(
+                    f == FlowLevel.none
+                        ? Icons.radio_button_unchecked
+                        : Icons.water_drop,
+                    size: 14,
+                    color: f == current ? Colors.white : colors.period,
+                  ),
                   label: Text(f.label),
                   selected: f == current,
                   onSelected: (_) => onSelected(f.value),
-                ),            ],
+                ),
+            ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _PrimaryAction extends StatelessWidget {
-  const _PrimaryAction({
-    required this.label,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: AppTokens.minTouchTarget + 4,
-      child: FilledButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon, size: 20),
-        label: Text(label, style: AppTokens.title),
       ),
     );
   }
@@ -571,6 +670,3 @@ String _greeting(DateTime d) {
 }
 
 String _m(DateTime d) => '${d.month} 月 ${d.day} 日';
-
-
-

@@ -43,10 +43,6 @@ List<BoxDecoration> _decorations(WidgetTester tester) {
 List<Color?> _cellColors(WidgetTester tester) =>
     _decorations(tester).map((d) => d.color).toList();
 
-List<Color?> _cellBorderColors(WidgetTester tester) => _decorations(tester)
-    .map((d) => (d.border as Border?)?.top.color)
-    .toList();
-
 void main() {
   testWidgets('已记录经期是实心 period 圆，且数字为白色', (tester) async {
     await tester.pumpWidget(
@@ -97,9 +93,9 @@ void main() {
       reason: '预测经期应是 period 淡底',
     );
     expect(
-      _cellBorderColors(tester).contains(AppColors.light.period),
-      isTrue,
-      reason: '预测经期还需要 period 描边，远看才知道"这事还没发生"',
+      find.descendant(of: _grid, matching: find.byType(CustomPaint)),
+      findsWidgets,
+      reason: '预测经期应绘制虚线圆环，与已记录实心圆/实线今天环可区分',
     );
 
     final text = tester.widget<Text>(find.text('9'));

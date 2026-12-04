@@ -20,6 +20,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/database/db_backup.dart';
 import '../../../core/database/encrypted_database_opener.dart';
+import '../../../core/widgets/surface/soft_card.dart';
 import '../../../data/local/database/database_provider.dart';
 import '../../weight_loss/services/export_service.dart';
 import '../../weight_loss/services/import_service.dart';
@@ -402,17 +403,8 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
+    return SoftCard(
       padding: const EdgeInsets.all(AppTokens.spaceM),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: AppTokens.borderM,
-        border: Border.all(
-          color: scheme.onSurface.withAlpha(20),
-          width: AppTokens.borderWidth,
-        ),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

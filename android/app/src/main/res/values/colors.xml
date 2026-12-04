@@ -1,10 +1,10 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <!-- 启动画面用的品牌色。与 ic_launcher_background 的渐变同色系，
      保证「点图标 → 启动页 → 首帧」三段颜色不跳。 -->
 <resources>
-    <color name="launch_background">#C2545E</color>
-    <color name="launch_background_night">#7A2E38</color>
+    <color name="launch_background">#E4586F</color>
+    <color name="launch_background_night">#3E171F</color>
     <!-- 自适应图标底色：取自旧版图标四角平均色，见 _tools/extract_icon.ps1 -->
-    <color name="ic_launcher_background">#E1DDEE</color>
+    <color name="ic_launcher_background">#DF9AD5</color>
 </resources>
 

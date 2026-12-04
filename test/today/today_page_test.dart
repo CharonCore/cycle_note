@@ -145,8 +145,8 @@ void main() {
         reason: '未记录时预选「无」会让用户以为自己记过');
   });
 
-  testWidgets('只有 1 个完整周期时，预测文案降级为“前后”而不是精确天数', (tester) async {
-    // 10/20 一段（无 cycleLength）+ 今天一段 → 推导出 1 个周期长度
+  testWidgets('只有 1 个完整周期（经期中）时，不输出预测日期并提示数据不足', (tester) async {
+    // 33 天前一段（无 cycleLength）+ 今天一段 → 推导出 1 个周期长度
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     await db.into(db.periodCycles).insert(
@@ -163,9 +163,32 @@ void main() {
 
     await pumpToday(tester);
 
-    // 单周期不给"距下次经期 N 天"这种确定性表述
-    expect(find.textContaining('只有 1 个完整周期'), findsOneWidget);
+    // 完整周期 < 2 时不输出任何具体预测日期或倒计时
+    expect(find.textContaining('数据不足，暂不预测'), findsOneWidget);
     expect(find.textContaining('距下次经期'), findsNothing);
+    expect(find.textContaining('下次预计'), findsNothing);
+    expect(find.textContaining('置信度'), findsNothing);
+  });
+
+  testWidgets('只有 1 个完整周期（非经期中）时，主标题显示数据不足暂不预测且无具体日期', (tester) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    await db.into(db.periodCycles).insert(
+          PeriodCyclesCompanion.insert(
+            startDate: today.subtract(const Duration(days: 20)),
+            endDate: Value(today.subtract(const Duration(days: 16))),
+            cycleLength: const Value(28),
+            periodLength: const Value(5),
+            isClosed: const Value(true),
+          ),
+        );
+
+    await pumpToday(tester);
+
+    expect(find.text('数据不足，暂不预测'), findsOneWidget);
+    expect(find.textContaining('距下次经期'), findsNothing);
+    expect(find.textContaining('下次预计'), findsNothing);
+    expect(find.textContaining('置信度'), findsNothing);
   });
 
   testWidgets('有 2 个以上周期时才给置信度与天数', (tester) async {

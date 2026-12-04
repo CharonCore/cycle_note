@@ -79,13 +79,63 @@ void main() {
       );
     });
 
+    test('只有 1 个完整周期时返回 null（不输出具体预测日期）', () {
+      // 1 条带 cycleLength 的完整周期
+      expect(
+        svc.predict(
+          [CycleInput(start: d(2026, 1, 1), cycleLength: 28, periodLength: 5)],
+          today: d(2026, 1, 10),
+        ),
+        isNull,
+      );
+
+      // 2 条相邻记录，仅推导出 1 个完整周期长度
+      expect(
+        svc.predict(
+          [
+            CycleInput(start: d(2026, 1, 1), end: d(2026, 1, 5), periodLength: 5),
+            CycleInput(start: d(2026, 1, 29)),
+          ],
+          today: d(2026, 2, 1),
+        ),
+        isNull,
+      );
+    });
+
+    test('恰好 2 个完整周期时正常预测', () {
+      final fromExplicit = svc.predict(
+        [
+          CycleInput(start: d(2026, 1, 1), cycleLength: 28, periodLength: 5),
+          CycleInput(start: d(2026, 1, 29), cycleLength: 28, periodLength: 5),
+        ],
+        today: d(2026, 2, 10),
+      )!;
+      expect(fromExplicit.cycleLength, 28);
+      expect(fromExplicit.periodStart, d(2026, 2, 26));
+      expect(fromExplicit.basedOnCycles, 2);
+
+      // 3 次经期起始日可推导出 2 个周期长度（28 天、30 天 → 均值 29 天）
+      final fromDerived = svc.predict(
+        [
+          CycleInput(start: d(2026, 1, 1), periodLength: 5),
+          CycleInput(start: d(2026, 1, 29), periodLength: 5),
+          CycleInput(start: d(2026, 2, 28), periodLength: 5),
+        ],
+        today: d(2026, 3, 5),
+      )!;
+      expect(fromDerived.cycleLength, 29);
+      expect(fromDerived.periodStart, d(2026, 3, 29));
+      expect(fromDerived.basedOnCycles, 2);
+    });
+
     test('样本越少置信度越低', () {
-      final one = svc.predict([
+      final two = svc.predict([
         CycleInput(start: d(2026, 1, 1), cycleLength: 28, periodLength: 5),
-      ], today: d(2026, 1, 10))!;
+        CycleInput(start: d(2026, 1, 29), cycleLength: 28, periodLength: 5),
+      ], today: d(2026, 2, 10))!;
       final six = svc.predict(regular28(), today: d(2026, 6, 10))!;
-      expect(one.confidence, lessThan(six.confidence));
-      expect(one.confidence, inInclusiveRange(5, 95));
+      expect(two.confidence, lessThan(six.confidence));
+      expect(two.confidence, inInclusiveRange(5, 95));
     });
   });
 

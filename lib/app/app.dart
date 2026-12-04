@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/widgets/branding/launch_reveal_overlay.dart';
 import 'providers.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
@@ -38,28 +39,33 @@ class CycleNoteApp extends ConsumerWidget {
         if (child == null) return const SizedBox.shrink();
         final size = MediaQuery.sizeOf(context);
         // 竖屏（手机日常姿态）保持原样，不加任何包装 —— 避免给现有布局引入偏移。
-        if (size.width <= size.height) return child;
-        final bg = Theme.of(context).scaffoldBackgroundColor;
-        return ColoredBox(
-          color: bg,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
-              // 让内部的 Scaffold 重新拿到"约束后的宽度"，横屏时卡片不会被拉伸
-              child: MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  size: Size(
-                    size.width > kMaxContentWidth
-                        ? kMaxContentWidth
-                        : size.width,
-                    size.height,
+        final Widget content;
+        if (size.width <= size.height) {
+          content = child;
+        } else {
+          final bg = Theme.of(context).scaffoldBackgroundColor;
+          content = ColoredBox(
+            color: bg,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+                // 让内部的 Scaffold 重新拿到"约束后的宽度"，横屏时卡片不会被拉伸
+                child: MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    size: Size(
+                      size.width > kMaxContentWidth
+                          ? kMaxContentWidth
+                          : size.width,
+                      size.height,
+                    ),
                   ),
+                  child: child,
                 ),
-                child: child,
               ),
             ),
-          ),
-        );
+          );
+        }
+        return LaunchRevealOverlay(child: content);
       },
     );
   }

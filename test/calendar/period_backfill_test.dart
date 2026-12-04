@@ -1,4 +1,4 @@
-﻿// test/calendar/period_backfill_test.dart
+// test/calendar/period_backfill_test.dart
 //
 // P4-1「日历补记历史经期」的交互验收。
 // 锁住三件事：
@@ -44,7 +44,15 @@ void main() {
     await db.close();
   });
 
-  Future<void> pumpCalendar(WidgetTester tester) async {
+  /// 挂载日历页。
+  ///
+  /// [autoFlipToTarget] 为 true 时才把日历翻到 [target] 所在月份。
+  /// 早期版本无条件翻页，导致「今天 / 明天」这类依赖当月格子的用例
+  /// 点到别的月份的同一数字上（比如 12-04 跑测试时点到 11-04）。
+  Future<void> pumpCalendar(
+    WidgetTester tester, {
+    bool autoFlipToTarget = false,
+  }) async {
     tester.view.physicalSize = const Size(1000, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -64,8 +72,9 @@ void main() {
     });
     await tester.pumpAndSettle();
 
-    // 目标日期在上个月时，先翻页（否则格子里找不到）
-    if (target.month != today.month || target.year != today.year) {
+    // 仅在显式要求时翻页；默认停留在当月（今天所在月）
+    if (autoFlipToTarget &&
+        (target.month != today.month || target.year != today.year)) {
       await tester.tap(find.byTooltip('上个月'));
       await tester.pumpAndSettle();
     }
@@ -99,7 +108,7 @@ void main() {
     }
 
     testWidgets('点过去的某天 → 出现补记入口，不再有 3–7 天快捷选项', (tester) async {
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
 
       await tester.tap(dayCell(target.day));
       await tester.pumpAndSettle();
@@ -115,7 +124,7 @@ void main() {
     });
 
     testWidgets('选结束日 → 范围外的日期不可点，今天之后不可点', (tester) async {
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
       await openEndPicker(tester, target);
 
       expect(find.text('选择结束日'), findsOneWidget);
@@ -151,7 +160,7 @@ void main() {
     }
 
     testWidgets('选结束日 → 落库、弹层关闭、给出反馈', (tester) async {
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
       await openEndPicker(tester, target);
 
       // 选到 target + 3 天作为结束日
@@ -174,7 +183,7 @@ void main() {
     testWidgets('异常经期：可选 20 天（不再被 7 天上限卡住）', (tester) async {
       // 起点取 25 天前，保证 20 天结束日仍在今天之前
       final longStart = today.subtract(const Duration(days: 25));
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
       await openEndPicker(tester, longStart);
 
       final end = longStart.add(const Duration(days: 19)); // 20 天
@@ -199,7 +208,7 @@ void main() {
     });
 
     testWidgets('过去的日期不提供“只记开始日”（避免历史周期一直"进行中"）', (tester) async {
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
       await tester.tap(dayCell(target.day));
       await tester.pumpAndSettle();
 
@@ -225,7 +234,7 @@ void main() {
       // 进行中的经期：该日仍可「经期到这天结束」
       await repo.upsertHistoricalPeriod(start: start);
 
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
       await tester.tap(dayCell(target.day));
       await tester.pumpAndSettle();
 
@@ -239,7 +248,7 @@ void main() {
       final start = target.subtract(const Duration(days: 2));
       await repo.upsertHistoricalPeriod(start: start, end: target);
 
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
       await tester.tap(dayCell(target.day));
       await tester.pumpAndSettle();
 
@@ -268,7 +277,7 @@ void main() {
       final start = target.subtract(const Duration(days: 2));
       await repo.upsertHistoricalPeriod(start: start, end: target);
 
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
       await tester.tap(dayCell(target.day));
       await tester.pumpAndSettle();
 
@@ -286,7 +295,7 @@ void main() {
       final start = target.subtract(const Duration(days: 2));
       await repo.upsertHistoricalPeriod(start: start, end: target);
 
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
       await tester.tap(dayCell(target.day));
       await tester.pumpAndSettle();
 
@@ -304,7 +313,7 @@ void main() {
       final start = target.subtract(const Duration(days: 4));
       await repo.upsertHistoricalPeriod(start: start, end: target);
 
-      await pumpCalendar(tester);
+      await pumpCalendar(tester, autoFlipToTarget: true);
       await tester.tap(dayCell(target.day));
       await tester.pumpAndSettle();
 

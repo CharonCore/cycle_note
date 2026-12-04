@@ -1,8 +1,8 @@
 {
-  "version": "1.1.2",
-  "notes": "chore(release): 1.1.2 —— 账号改名 CharonCore，更新源同步迁移",
-  "apkUrl": "https://github.com/CharonCore/cycle_note/releases/download/v1.1.2/yueji-1.1.2-arm64.apk",
-  "sha256": "d90bba4cddba6eb0f329422783b38ebfe8854a01ad7c736cdcda0bcede5c3107",
-  "size": 31971041,
-  "publishedAt": "2026-11-24T13:42:25Z"
+  "version": "1.1.3",
+  "notes": "视觉与品牌升级：全新应用图标与启动图、主题色重构；日历补记流程优化；趋势页与今日卡片布局调整",
+  "apkUrl": "https://github.com/CharonCore/cycle_note/releases/download/v1.1.3/yueji-1.1.3-arm64.apk",
+  "sha256": "c45e0fde101bdc61120502541bb1fa30c4b2cca73fcc665ab149d173b28a2323",
+  "size": 31867549,
+  "publishedAt": "2026-12-04T11:39:16Z"
 }

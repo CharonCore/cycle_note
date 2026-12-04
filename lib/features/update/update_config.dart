@@ -1,4 +1,4 @@
-﻿// lib/features/update/update_config.dart
+// lib/features/update/update_config.dart
 //
 // 更新相关的**全部可配置项**集中在这里，替换仓库地址时只改这一个文件。
 //
@@ -19,7 +19,7 @@
 /// 由 test/update/version_sync_test.dart 在 CI 里强制校验。
 const String kAppVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.1.2',
+  defaultValue: '1.1.3',
 );
 
 /// 主通道 manifest：GitHub raw（CDN 快、无需 API token）。

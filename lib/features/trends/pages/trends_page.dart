@@ -1,18 +1,17 @@
 // lib/features/trends/pages/trends_page.dart
 //
-// 「趋势」—— 周期 / 体重 / 热量三图统一容器（P2-4）。
+// 「趋势」—— 周期 / 体重 / 热量三图统一容器（2026-12 视觉与交互升级）。
 //
-// 手册验收口径的落地：
-//   · 三图共用同一个通用 TrendLineChart，切换用 TrendSegmented；
-//   · 每张图都带文字摘要（TrendSummary + Semantics），读屏用户和
-//     看不清图的人拿到同一份结论；
-//   · 无数据 / 单点 / 极值都不崩：空序列 → EmptyState；
-//     单点与极值由 TrendLineChart 内部兜底（单点画标记、范围撑 15%）；
-//   · 数据口径：体重画 7 日移动平均（不是原始值），热量只画有记录的日子。
+// 升级要点：
+//   · 三图使用各自专属语义色（周期=period、体重=brand、热量=meal）
+//   · 每张图顶部配备 2–3 项 KPI 摘要看板 + 参考虚线 + 触摸查值
+//   · 保留完整 TrendSummary 文字摘要与 Semantics（读屏 & 回归测试同源）
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/widgets/feedback/empty_state.dart';
 import '../../../core/widgets/surface/soft_card.dart';
@@ -50,11 +49,12 @@ class _TrendsPageState extends ConsumerState<TrendsPage> {
               _TrendTab.energy: '热量',
             },
             selected: _tab,
-            onChanged: (t) => setState(() => _tab = t),
+            onChanged: (t) {
+              HapticFeedback.selectionClick();
+              setState(() => _tab = t);
+            },
           ),
           const SizedBox(height: AppTokens.cardGap),
-          // 三张图共用同一张卡：切换时只有内容变，卡片外框不动，
-          // 视觉上不会"跳一下"（美柚的趋势页也是这个做法）。
           SoftCard(
             padding: const EdgeInsets.fromLTRB(
               AppTokens.spaceL,
@@ -82,6 +82,60 @@ class _TrendsPageState extends ConsumerState<TrendsPage> {
 String _mmdd(DateTime d) =>
     '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// 顶部精简 KPI 摘要行，一眼扫出核心结论。
+class _KpiRow extends StatelessWidget {
+  const _KpiRow({required this.items});
+
+  final List<({String label, String value, Color? color})> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: AppTokens.spaceS),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.spaceS,
+                vertical: AppTokens.spaceS,
+              ),
+              decoration: BoxDecoration(
+                color: scheme.onSurface.withAlpha(8),
+                borderRadius: AppTokens.borderM,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    items[i].label,
+                    style: AppTokens.chartAxis.copyWith(
+                      color: scheme.onSurface.withAlpha(130),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    items[i].value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTokens.title.copyWith(
+                      fontSize: 15,
+                      color: items[i].color ?? scheme.onSurface,
+                      fontFeatures: AppTokens.tabularFigures,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// 周期长度趋势：每个已关闭周期之间的间隔天数。
 class _CycleTrend extends ConsumerWidget {
   const _CycleTrend();
@@ -89,6 +143,8 @@ class _CycleTrend extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cyclesAsync = ref.watch(cyclesProvider);
+    final colors = context.colors;
+
     return cyclesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Text('加载失败：$e'),
@@ -105,23 +161,40 @@ class _CycleTrend extends ConsumerWidget {
         }
 
         final data = [
-          for (final c in lengths) TrendDatum(value: c.cycleLength!.toDouble(), label: _mmdd(c.start)),
+          for (final c in lengths)
+            TrendDatum(value: c.cycleLength!.toDouble(), label: _mmdd(c.start)),
         ];
         final values = data.map((d) => d.value).toList();
         final avg = values.fold(0.0, (s, v) => s + v) / values.length;
+        final maxV = values.reduce((a, b) => a > b ? a : b);
+        final minV = values.reduce((a, b) => a < b ? a : b);
         final summary = lengths.length == 1
             ? '只有 1 个完整周期（${values[0].round()} 天），记录下一个开始日即可出现趋势线'
             : '共 ${lengths.length} 个完整周期，平均 ${avg.toStringAsFixed(1)} 天，'
-                '最长 ${values.reduce((a, b) => a > b ? a : b).round()} 天，'
-                '最短 ${values.reduce((a, b) => a < b ? a : b).round()} 天';
+                '最长 ${maxV.round()} 天，最短 ${minV.round()} 天';
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _KpiRow(
+              items: [
+                (
+                  label: '平均周期',
+                  value: '${avg.toStringAsFixed(1)} 天',
+                  color: colors.period,
+                ),
+                (label: '最长', value: '${maxV.round()} 天', color: null),
+                (label: '最短', value: '${minV.round()} 天', color: null),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spaceM),
             TrendLineChart(
               data: data,
               unit: '天',
               semanticName: '周期长度趋势图',
+              lineColor: colors.period,
+              referenceValue: lengths.length >= 2 ? avg : null,
+              referenceLabel: '均长',
             ),
             const SizedBox(height: AppTokens.spaceS),
             TrendSummary(text: summary),
@@ -139,6 +212,8 @@ class _WeightTrend extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final trendAsync = ref.watch(weightTrendProvider);
+    final colors = context.colors;
+
     return trendAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Text('加载失败：$e'),
@@ -157,6 +232,9 @@ class _WeightTrend extends ConsumerWidget {
         final latest = points.last.trend;
         final diff = points.last.trend - points.first.trend;
         final dir = diff.abs() < 0.05 ? '持平' : (diff < 0 ? '下降' : '上升');
+        final diffColor = diff.abs() < 0.05
+            ? null
+            : (diff < 0 ? colors.weightDown : colors.weightUp);
         final summary = points.length == 1
             ? '最新体重 ${latest.toStringAsFixed(1)} kg，再记录几天就能看到趋势线'
             : '最新 ${latest.toStringAsFixed(1)} kg，'
@@ -165,10 +243,28 @@ class _WeightTrend extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _KpiRow(
+              items: [
+                (
+                  label: '当前趋势',
+                  value: '${latest.toStringAsFixed(1)} kg',
+                  color: colors.brand,
+                ),
+                (
+                  label: '期间变化',
+                  value: points.length == 1
+                      ? '待积累'
+                      : '${diff < 0 ? '−' : (diff > 0 ? '+' : '')}${diff.abs().toStringAsFixed(1)} kg',
+                  color: diffColor,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spaceM),
             TrendLineChart(
               data: data,
               unit: 'kg',
               semanticName: '体重趋势图',
+              lineColor: colors.brand,
               valueFormatter: (v) => v.toStringAsFixed(1),
             ),
             const SizedBox(height: AppTokens.spaceS),
@@ -187,6 +283,8 @@ class _EnergyTrend extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final seriesAsync = ref.watch(dailyEnergySeriesProvider);
+    final colors = context.colors;
+
     return seriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Text('加载失败：$e'),
@@ -215,10 +313,30 @@ class _EnergyTrend extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _KpiRow(
+              items: [
+                (
+                  label: '日均摄入',
+                  value: '${avg.round()} kcal',
+                  color: colors.meal,
+                ),
+                (
+                  label: budget == null ? '记录天数' : '每日预算',
+                  value: budget == null
+                      ? '${data.length} 天'
+                      : '${budget.round()} kcal',
+                  color: null,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.spaceM),
             TrendLineChart(
               data: data,
               unit: 'kcal',
               semanticName: '每日摄入热量趋势图',
+              lineColor: colors.meal,
+              referenceValue: budget,
+              referenceLabel: '预算线',
             ),
             const SizedBox(height: AppTokens.spaceS),
             TrendSummary(text: summary),

@@ -1,4 +1,4 @@
-﻿// lib/app/theme/app_colors.dart
+// lib/app/theme/app_colors.dart
 //
 // 语义色（Semantic Colors）——扩展 Material 的 ColorScheme。
 //
@@ -35,6 +35,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.pageBg,
     required this.shadow,
     required this.exercise,
+    required this.meal,
   });
 
   /// 经期。生理语义，用红不构成负面暗示。
@@ -100,6 +101,9 @@ class AppColors extends ThemeExtension<AppColors> {
   /// 分不出来（2026-11 走查实测）。运动用蓝，与绿（摄入）/橙（超标）都不撞。
   final Color exercise;
 
+  /// 饮食记录正向强调色（温润麦芽金），与超预算橙（calorieOver）解耦。
+  final Color meal;
+
   // ---------------- 浅色 ----------------
   static const AppColors light = AppColors(
     period: Color(0xFFE4586F),
@@ -121,6 +125,7 @@ class AppColors extends ThemeExtension<AppColors> {
     pageBg: Color(0xFFFFF7F8),
     shadow: Color(0x1A202A3A),
     exercise: Color(0xFF2F7FB8),
+    meal: Color(0xFFD49B2A),
   );
 
   // ---------------- 深色 ----------------
@@ -145,6 +150,7 @@ class AppColors extends ThemeExtension<AppColors> {
     pageBg: Color(0xFF0E1216),
     shadow: Color(0x66000000),
     exercise: Color(0xFF63AEE0),
+    meal: Color(0xFFE8B755),
   );
 
   /// 取当前主题下的语义色。若 Theme 未挂载（如 ErrorWidget），回退浅色。
@@ -174,6 +180,7 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? pageBg,
     Color? shadow,
     Color? exercise,
+    Color? meal,
   }) {
     return AppColors(
       period: period ?? this.period,
@@ -195,6 +202,7 @@ class AppColors extends ThemeExtension<AppColors> {
       pageBg: pageBg ?? this.pageBg,
       shadow: shadow ?? this.shadow,
       exercise: exercise ?? this.exercise,
+      meal: meal ?? this.meal,
     );
   }
 
@@ -221,6 +229,7 @@ class AppColors extends ThemeExtension<AppColors> {
       pageBg: Color.lerp(pageBg, other.pageBg, t)!,
       shadow: Color.lerp(shadow, other.shadow, t)!,
       exercise: Color.lerp(exercise, other.exercise, t)!,
+      meal: Color.lerp(meal, other.meal, t)!,
     );
   }
 
@@ -245,6 +254,7 @@ class AppColors extends ThemeExtension<AppColors> {
         pageBg,
         shadow,
         exercise,
+        meal,
       ];
 }
 
@@ -254,5 +264,3 @@ class AppColors extends ThemeExtension<AppColors> {
 extension AppColorsX on BuildContext {
   AppColors get colors => AppColors.of(this);
 }
-
-

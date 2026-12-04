@@ -24,7 +24,7 @@ final cyclesProvider = FutureProvider<List<CycleInput>>((ref) {
   return ref.watch(periodRepositoryProvider).loadCycles();
 });
 
-/// 下一次经期预测。数据不足时为 null。
+/// 下一次经期预测。有效完整周期数不足（< 2）时为 null。
 final predictionProvider = Provider<PeriodPrediction?>((ref) {
   final cycles = ref.watch(cyclesProvider).valueOrNull ?? const <CycleInput>[];
   if (cycles.isEmpty) return null;

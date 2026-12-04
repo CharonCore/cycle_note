@@ -241,6 +241,16 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                               padding: EdgeInsets.only(top: AppTokens.spaceM),
                               child: PhaseLegend(),
                             ),
+                            const SizedBox(height: AppTokens.spaceS),
+                            Text(
+                              '点任意日期可查看阶段、补记经期或记经量',
+                              style: AppTokens.caption.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurface
+                                    .withAlpha(115),
+                              ),
+                            ),
                           ],
                         ),
                       ),

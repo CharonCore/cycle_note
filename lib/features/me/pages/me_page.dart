@@ -16,6 +16,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_tokens.dart';
+import '../../../core/widgets/branding/brand_logo_mark.dart';
 import '../../../core/widgets/surface/gradient_header.dart';
 import '../../../core/widgets/surface/section_header.dart';
 import '../../update/update_config.dart';
@@ -43,18 +44,27 @@ class MePage extends ConsumerWidget {
         padding: EdgeInsets.zero,
         children: [
           GradientHeader(
+            padding: EdgeInsets.fromLTRB(
+              AppTokens.pagePadding,
+              MediaQuery.paddingOf(context).top + AppTokens.spaceM,
+              AppTokens.pagePadding,
+              AppTokens.spaceXl,
+            ),
             child: _ProfileHeader(
+              profile: profile,
+              budget: budget,
               subtitle: _profileSubtitle(profile, budget),
               onTap: () => context.push('/me/body-profile'),
             ),
           ),
-          Transform.translate(
-            offset: const Offset(0, -8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTokens.pagePadding,
-              ),
-              child: Column(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.pagePadding,
+              AppTokens.spaceM,
+              AppTokens.pagePadding,
+              0,
+            ),
+            child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SectionHeader(title: '记录'),
@@ -84,7 +94,7 @@ class MePage extends ConsumerWidget {
                         const _Divider(),
                         _MenuTile(
                           icon: Icons.restaurant_outlined,
-                          tint: colors.calorieOver,
+                          tint: colors.meal,
                           title: '饮食记录',
                           subtitle: _foodSubtitle(energy),
                           onTap: () => context.push('/me/food'),
@@ -92,7 +102,7 @@ class MePage extends ConsumerWidget {
                         const _Divider(),
                         _MenuTile(
                           icon: Icons.directions_run,
-                          tint: colors.fertile,
+                          tint: colors.exercise,
                           title: '运动记录',
                           subtitle: _exerciseSubtitle(energy),
                           onTap: () => context.push('/me/exercise'),
@@ -194,7 +204,6 @@ class MePage extends ConsumerWidget {
                   const SizedBox(height: AppTokens.spaceXxl * 2),
                 ],
               ),
-            ),
           ),
         ],
       ),
@@ -267,68 +276,119 @@ class MePage extends ConsumerWidget {
 
 /// 渐变头里的"我是谁"。
 class _ProfileHeader extends StatelessWidget {
-  const _ProfileHeader({required this.subtitle, required this.onTap});
+  const _ProfileHeader({
+    required this.profile,
+    required this.budget,
+    required this.subtitle,
+    required this.onTap,
+  });
 
+  final UserProfile? profile;
+  final CalorieBudget? budget;
   final String subtitle;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            color: Colors.white.withAlpha(46),
-            borderRadius: AppTokens.borderL,
-          ),
-          child: const Icon(
-            Icons.nightlight_round,
-            color: Colors.white,
-            size: 26,
-          ),
+        Row(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: Colors.white.withAlpha(42),
+                borderRadius: AppTokens.borderL,
+                border: Border.all(color: Colors.white.withAlpha(55), width: 1),
+              ),
+              child: const Center(
+                child: BrandLogoMark(size: 34, color: Colors.white),
+              ),
+            ),
+            const SizedBox(width: AppTokens.spaceM),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '月记',
+                    style: AppTokens.headline.copyWith(
+                      color: Colors.white,
+                      fontSize: 22,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    profile == null ? subtitle : '记录周期节律与轻盈日常',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTokens.caption.copyWith(
+                      color: Colors.white.withAlpha(215),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppTokens.spaceS),
+            Material(
+              color: Colors.white.withAlpha(40),
+              shape: const CircleBorder(),
+              child: InkWell(
+                onTap: onTap,
+                customBorder: const CircleBorder(),
+                child: const SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Icon(Icons.edit_outlined, size: 18, color: Colors.white),
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: AppTokens.spaceM),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+        if (profile != null) ...[
+          const SizedBox(height: AppTokens.spaceM),
+          Wrap(
+            spacing: AppTokens.spaceS,
+            runSpacing: AppTokens.spaceXs,
             children: [
-              Text(
-                '月记',
-                style: AppTokens.headline.copyWith(
-                  color: Colors.white,
-                  fontSize: 22,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTokens.caption.copyWith(
-                  color: Colors.white.withAlpha(210),
-                ),
-              ),
+              _HeaderChip(label: '${profile!.heightCm.toStringAsFixed(0)} cm'),
+              _HeaderChip(label: '${profile!.weightKg.toStringAsFixed(1)} kg'),
+              if (budget != null)
+                _HeaderChip(label: '预算 ${budget!.intakeTarget.round()} kcal'),
             ],
           ),
-        ),
-        const SizedBox(width: AppTokens.spaceS),
-        Material(
-          color: Colors.white.withAlpha(40),
-          shape: const CircleBorder(),
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const CircleBorder(),
-            child: const SizedBox(
-              width: 40,
-              height: 40,
-              child: Icon(Icons.edit_outlined, size: 18, color: Colors.white),
-            ),
-          ),
-        ),
+        ],
       ],
+    );
+  }
+}
+
+class _HeaderChip extends StatelessWidget {
+  const _HeaderChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.spaceS + 2,
+        vertical: AppTokens.spaceXs,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white.withAlpha(36),
+        borderRadius: AppTokens.borderPill,
+      ),
+      child: Text(
+        label,
+        style: AppTokens.caption.copyWith(
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 }

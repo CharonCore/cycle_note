@@ -137,10 +137,15 @@ abstract final class AppTokens {
     fontWeight: FontWeight.w600,
   );
 
+  static const List<FontFeature> tabularFigures = [
+    FontFeature.tabularFigures(),
+  ];
+
   static const TextStyle headline = TextStyle(
     fontSize: 20,
     height: 28 / 20,
     fontWeight: FontWeight.w700,
+    fontFeatures: tabularFigures,
   );
 
   /// 热量环中心的大数字。
@@ -149,6 +154,7 @@ abstract final class AppTokens {
     height: 36 / 28,
     fontWeight: FontWeight.w800,
     letterSpacing: -0.5,
+    fontFeatures: tabularFigures,
   );
 
   /// 图表刻度专用（比 caption 更小更淡，颜色由调用方给）。

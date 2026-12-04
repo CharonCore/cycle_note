@@ -114,9 +114,11 @@ void main() {
 
     expect(find.text(remain), findsOneWidget);
     expect(find.text('剩余 kcal'), findsOneWidget);
-    // 明细（预算/摄入/运动/余额）由 DailySummaryCard 负责，环里不再重复，
-    // 因此这里断言环里**没有**这些字样，防止两条路径又长出两份数字。
-    expect(find.text('预算'), findsNothing);
+    // 合并后的紧凑「今日能量仪」单卡同时展示三项精简明细（预算 / 已摄入 / 运动）
+    expect(find.text('预算'), findsOneWidget);
+    expect(find.text('已摄入'), findsOneWidget);
+    expect(find.text('运动'), findsOneWidget);
+    expect(find.text('300 kcal'), findsOneWidget);
   });
 
   testWidgets('触发安全下限 → 出现说明文案', (tester) async {
@@ -132,7 +134,7 @@ void main() {
       reason: '下限是静默改数字，不解释用户会以为算错了',
     );
     expect(
-      find.textContaining('${budget.bmr.round()} kcal'),
+      find.textContaining('基础代谢 ${budget.bmr.round()} kcal'),
       findsOneWidget,
     );
   });

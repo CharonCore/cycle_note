@@ -128,8 +128,14 @@ class _MiniMonth extends StatelessWidget {
           vertical: AppTokens.spaceS,
         ),
         decoration: BoxDecoration(
-          color: isCurrentMonth ? colors.brandSoft : Colors.transparent,
+          // U3：降低高亮底透明度并加精致描边，避免密集月份经期点与底色对比度不足
+          color: isCurrentMonth
+              ? colors.brandSoft.withAlpha(115)
+              : Colors.transparent,
           borderRadius: AppTokens.borderM,
+          border: isCurrentMonth
+              ? Border.all(color: colors.brand.withAlpha(120), width: 1.2)
+              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

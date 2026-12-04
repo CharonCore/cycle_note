@@ -97,6 +97,7 @@ enum CyclePhase {
 
 class PeriodPredictionService {
   const PeriodPredictionService({
+    this.minCycles = 2,
     this.windowSize = 6,
     this.toleranceDays = 7,
     this.minCycleLength = 21,
@@ -107,6 +108,9 @@ class PeriodPredictionService {
     this.fertileDaysBefore = 5,
     this.fertileDaysAfter = 1,
   });
+
+  /// 触发预测所需的最少有效完整周期数（< 2 时误差可达 ±7 天，不做预测）。
+  final int minCycles;
 
   /// 参与计算的最大历史周期数。
   final int windowSize;
@@ -126,7 +130,7 @@ class PeriodPredictionService {
   final int fertileDaysBefore;
   final int fertileDaysAfter;
 
-  /// 生成预测。历史数据不足（<1 个有效周期）时返回 null。
+  /// 生成预测。历史数据不足（有效完整周期数 < [minCycles]，默认 < 2）时返回 null。
   ///
   /// [cycles] 需按时间升序或乱序均可，内部会排序。
   /// [today] 用于计算「下一次」经期（若最后一次已过预测日，则顺延）。
@@ -155,7 +159,7 @@ class PeriodPredictionService {
         }
       }
     }
-    if (lengths.isEmpty) return null;
+    if (lengths.length < minCycles) return null;
 
     final recentLengths = lengths.length > windowSize
         ? lengths.sublist(lengths.length - windowSize)

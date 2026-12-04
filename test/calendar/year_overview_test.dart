@@ -86,9 +86,11 @@ void main() {
         .widgetList<Container>(find.byType(Container))
         .where((c) {
           final d = c.decoration;
-          return d is BoxDecoration && d.color == AppColors.light.brandSoft;
+          return d is BoxDecoration &&
+              d.color == AppColors.light.brandSoft.withAlpha(115) &&
+              d.border != null;
         });
-    expect(highlights, hasLength(1), reason: '只有当前月该有高亮底');
+    expect(highlights, hasLength(1), reason: '只有当前月该有柔和淡底 + 品牌描边高亮');
   });
 
   testWidgets('跨年：给 2025 年时月份标签仍是 1–12 月', (tester) async {
@@ -108,7 +110,8 @@ void main() {
         .widgetList<Container>(find.byType(Container))
         .where((c) {
           final d = c.decoration;
-          return d is BoxDecoration && d.color == AppColors.light.brandSoft;
+          return d is BoxDecoration &&
+              d.color == AppColors.light.brandSoft.withAlpha(115);
         });
     expect(highlights, isEmpty);
   });

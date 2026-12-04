@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/widgets/feedback/empty_state.dart';
+import '../../../core/widgets/surface/soft_card.dart';
 import '../providers/period_providers.dart';
 import '../services/period_prediction_service.dart';
 
@@ -106,16 +107,7 @@ class _StatsCard extends StatelessWidget {
     String avg(List<int> xs) =>
         xs.isEmpty ? '—' : (xs.reduce((a, b) => a + b) / xs.length).toStringAsFixed(1);
 
-    return Container(
-      padding: const EdgeInsets.all(AppTokens.spaceL),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: AppTokens.borderM,
-        border: Border.all(
-          color: scheme.onSurface.withAlpha(20),
-          width: AppTokens.borderWidth,
-        ),
-      ),
+    return SoftCard(
       child: Row(
         children: [
           _Stat(label: '记录次数', value: '${cycles.length}', color: colors.period),

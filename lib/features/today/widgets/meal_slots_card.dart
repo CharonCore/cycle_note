@@ -1,10 +1,6 @@
 // lib/features/today/widgets/meal_slots_card.dart
 //
-// 今日四餐卡（视觉升级新增）。
-//
-// 为什么今日页必须直接看到"四餐"：
-//   热量环只说"还剩多少"，但用户紧接着的问题是"哪一顿还没记/记了多少"。
-//   在饮食页里翻四段才能回答，主页就没有"记录闭环"的感觉了。
+// 今日四餐卡：直接展示四餐状态 + 明确行动胶囊 + 7 天餐单直达入口。
 //
 // 约束：
 //   · 只读 todayMealLogsProvider，不在这里查库（AGENTS.md §3）
@@ -12,6 +8,7 @@
 //   · 空餐次也显示（"没记"≠"没吃"，与饮食页口径一致）
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -52,14 +49,58 @@ class MealSlotsCard extends ConsumerWidget {
         children: [
           Row(
             children: [
+              Icon(Icons.restaurant_outlined, size: 17, color: colors.meal),
+              const SizedBox(width: AppTokens.spaceXs + 2),
               Text('今天吃什么', style: AppTokens.title),
-              const SizedBox(width: AppTokens.spaceS),
-              if (logs.isNotEmpty)
+              if (logs.isNotEmpty) ...[
+                const SizedBox(width: AppTokens.spaceS),
                 Text(
                   '${total.round()} kcal',
-                  style: AppTokens.caption.copyWith(color: colors.brand),
+                  style: AppTokens.caption.copyWith(
+                    color: colors.meal,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: AppTokens.tabularFigures,
+                  ),
                 ),
+              ],
               const Spacer(),
+              // 直达 7 天推荐餐单，让核心减脂功能不再深埋在「我的」里
+              InkWell(
+                borderRadius: AppTokens.borderPill,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  context.push('/me/meal-plan');
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.spaceS + 2,
+                    vertical: AppTokens.spaceXs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.brandSoft,
+                    borderRadius: AppTokens.borderPill,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_outlined,
+                        size: 13,
+                        color: colors.brand,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '餐单',
+                        style: AppTokens.caption.copyWith(
+                          color: colors.brand,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppTokens.spaceXs),
               TextButton(
                 onPressed: () => context.push('/me/food'),
                 style: TextButton.styleFrom(
@@ -82,9 +123,12 @@ class MealSlotsCard extends ConsumerWidget {
               kcal: logs
                   .where((l) => l.mealType == entry.key)
                   .fold<double>(0, (sum, l) => sum + l.kcal),
-              onTap: () => recordMealFlow(context, ref, mealType: entry.key),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                recordMealFlow(context, ref, mealType: entry.key);
+              },
             ),
-          const SizedBox(height: AppTokens.spaceS),
+          const SizedBox(height: AppTokens.spaceXs),
           Row(
             children: [
               Icon(
@@ -95,7 +139,7 @@ class MealSlotsCard extends ConsumerWidget {
               const SizedBox(width: AppTokens.spaceXs),
               Expanded(
                 child: Text(
-                  '点任一餐次就能记一笔，按份/按克都行',
+                  '点任一餐次就能记一笔，按份或按克都行',
                   style: AppTokens.caption.copyWith(
                     color: scheme.onSurface.withAlpha(110),
                   ),
@@ -141,15 +185,15 @@ class _MealRow extends StatelessWidget {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: (empty ? scheme.onSurface : colors.brand).withAlpha(
-                  empty ? 12 : 22,
+                color: (empty ? scheme.onSurface : colors.meal).withAlpha(
+                  empty ? 12 : 26,
                 ),
                 borderRadius: AppTokens.borderM,
               ),
               child: Icon(
                 icon,
                 size: 19,
-                color: empty ? scheme.onSurface.withAlpha(120) : colors.brand,
+                color: empty ? scheme.onSurface.withAlpha(120) : colors.meal,
               ),
             ),
             const SizedBox(width: AppTokens.spaceM),
@@ -161,29 +205,57 @@ class _MealRow extends StatelessWidget {
                   Text(
                     label,
                     style: AppTokens.title.copyWith(
+                      fontSize: 15,
                       color: empty
-                          ? scheme.onSurface.withAlpha(170)
+                          ? scheme.onSurface.withAlpha(180)
                           : scheme.onSurface,
                     ),
                   ),
                   Text(
-                    empty ? '还没记' : '$count 条 · ${kcal.round()} kcal',
+                    empty ? '还没记' : '$count 项 · ${kcal.round()} kcal',
                     style: AppTokens.caption.copyWith(
-                      color: scheme.onSurface.withAlpha(empty ? 100 : 140),
+                      color: scheme.onSurface.withAlpha(empty ? 105 : 150),
+                      fontFeatures: AppTokens.tabularFigures,
                     ),
                   ),
                 ],
               ),
             ),
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: colors.brand.withAlpha(30),
-                shape: BoxShape.circle,
+            if (empty)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTokens.spaceS + 2,
+                  vertical: AppTokens.spaceXs + 1,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.brandSoft,
+                  borderRadius: AppTokens.borderPill,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add, size: 14, color: colors.brand),
+                    const SizedBox(width: 2),
+                    Text(
+                      '记$label',
+                      style: AppTokens.caption.copyWith(
+                        color: colors.brand,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: colors.meal.withAlpha(28),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.add, size: 17, color: colors.meal),
               ),
-              child: Icon(Icons.add, size: 16, color: colors.brand),
-            ),
           ],
         ),
       ),

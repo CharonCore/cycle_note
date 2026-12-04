@@ -11,15 +11,15 @@ import 'package:cycle_note/app/theme/app_colors.dart';
 
 void main() {
   group('AppColors 完整性', () {
-    test('浅色：19 个语义色全部已定义', () {
-      expect(AppColors.light.all.length, 19);
+    test('浅色：20 个语义色全部已定义', () {
+      expect(AppColors.light.all.length, 20);
       for (final c in AppColors.light.all) {
         expect(c, isNotNull);
       }
     });
 
-    test('深色：19 个语义色全部已定义', () {
-      expect(AppColors.dark.all.length, 19);
+    test('深色：20 个语义色全部已定义', () {
+      expect(AppColors.dark.all.length, 20);
       for (final c in AppColors.dark.all) {
         expect(c, isNotNull);
       }
@@ -55,6 +55,13 @@ void main() {
       expect(AppColors.light.exercise, isNot(AppColors.light.calorieOk));
       expect(AppColors.light.exercise, isNot(AppColors.light.fertile));
       expect(AppColors.dark.exercise, isNot(AppColors.dark.calorieOk));
+    });
+
+    test('meal 与 calorieOver/danger 解耦（记饮食是正向行为）', () {
+      expect(AppColors.light.meal, isNot(AppColors.light.calorieOver));
+      expect(AppColors.light.meal, isNot(AppColors.light.danger));
+      expect(AppColors.dark.meal, isNot(AppColors.dark.calorieOver));
+      expect(AppColors.dark.meal, isNot(AppColors.dark.danger));
     });
   });
 
