@@ -1,8 +1,8 @@
 {
   "version": "1.1.4",
-  "notes": "数据管理重构：导出改为 ZIP 备份包（SAF 自选保存位置，卸载不丢）；补齐身体档案/自定义食物/热量预算三类数据；导入支持 ZIP 与 CSV",
+  "notes": "chore: 移除误提交的 _phone_backup 临时文件并加入 .gitignore",
   "apkUrl": "https://github.com/CharonCore/cycle_note/releases/download/v1.1.4/yueji-1.1.4-arm64.apk",
-  "sha256": "03f17d4da3a674b5f549593846fea4248ee8c7e52bdf2ae979a956e21a7f01f9",
-  "size": 32588993,
-  "publishedAt": "2026-12-04T12:30:52Z"
+  "sha256": "0675961e7ad68dd558980057bc0e28733221d7d25a53c9dd4b23a730bb174637",
+  "size": 32589125,
+  "publishedAt": "2026-12-04T12:42:02Z"
 }
