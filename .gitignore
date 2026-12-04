@@ -76,3 +76,6 @@ _mumu_out/
 /_*.java
 /_hprof*
 *.hprof
+
+# 手机 adb 备份临时目录（含用户隐私数据，绝不入库）
+/_phone_backup/
