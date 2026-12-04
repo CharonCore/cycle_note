@@ -1,23 +1,33 @@
 # .github/workflows/release.yml
 #
-# 打 tag（v1.1.0）→ 自动构建 APK → 发布 GitHub Release → 更新 update/latest.json。
+# 手动触发的 APK 构建。**不再由打 tag 自动触发**。
 #
-# 为什么要在 CI 里跑而不是本地：签名与产物必须可复现；
-# 也让"GitHub 通道"始终有可下载的正式 APK。
+# 为什么关掉自动触发（2026-12-04）：
+#   1) 签名冲突：仓库没有配置 KEYSTORE_BASE64 secrets，CI 只能用 debug 签名
+#      构建；而本地用的是 android/release.jks。同一个 tag 出现两个不同签名的
+#      APK，用户装完本地版就再也装不上 CI 版（安装失败：签名不同）。
+#   2) 覆盖事故：tag 一推 CI 就跑，它上传的 APK 会覆盖先上传的本地产物，
+#      并把 update/latest.json 改写成 CI 自己的 sha256。
+#   3) notes 来源不合理：原逻辑用 `git log -1 --pretty=%s` 当更新说明，
+#      结果 Release 页面上显示的是提交信息（如 "chore: 移除误提交的..."）。
 #
-# 需要配置的仓库 Secrets（Settings → Secrets and variables → Actions）：
-#   KEYSTORE_BASE64   release keystore 的 base64（`base64 -w0 key.jks`）
+# 现在的约定：
+#   · 正式发布的 APK **只由本地构建**，签名固定为 android/release.jks；
+#   · 本 workflow 保留 `workflow_dispatch`，仅用于「验证仓库能在干净环境构建」，
+#     产物不发布、不写 latest.json。
+#
+# 如果将来要恢复 CI 发布，需要先配置这些 Secrets（Settings → Secrets → Actions）：
+#   KEYSTORE_BASE64   release keystore 的 base64（`base64 -w0 release.jks`）
 #   KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD
+# 并且把签名配置写进 android/key.properties，否则仍是 debug 签名。
 
 name: release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-apk:
@@ -36,61 +46,25 @@ jobs:
           channel: stable
           cache: true
 
-      # 签名材料：没有 Secrets 时用 debug 签名（仅用于自测）
-      - name: Prepare keystore
+      - name: Build release APK (验证用)
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/yueji-release.jks
-          fi
-
-      - name: Build release APK
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           APP_VERSION: ${{ github.ref_name }}
         run: |
           flutter pub get
           flutter build apk --release --target-platform android-arm64 \
-            --dart-define=APP_VERSION=${APP_VERSION#v}
-          cp build/app/outputs/flutter-apk/app-release.apk "yueji-${APP_VERSION#v}-arm64.apk"
+            --dart-define=APP_VERSION="${APP_VERSION#v}"
+          cp build/app/outputs/flutter-apk/app-release.apk yueji-arm64.apk
 
       - name: Checksums
-        run: |
-          sha256sum "yueji-${GITHUB_REF_NAME#v}-arm64.apk" | tee sha256.txt
-          echo "SIZE=$(stat -c%s yueji-${GITHUB_REF_NAME#v}-arm64.apk)" >> "$GITHUB_ENV"
-          echo "SHA=$(cut -d' ' -f1 sha256.txt)" >> "$GITHUB_ENV"
+        run: sha256sum yueji-arm64.apk | tee sha256.txt
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      # 只作为构建产物留存，不发布 Release、不改 latest.json
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
-          files: |
-            yueji-*-arm64.apk
+          name: yueji-apk
+          path: |
+            yueji-arm64.apk
             sha256.txt
-          generate_release_notes: true
+          retention-days: 7
 
-      # 让 raw/latest.json 指向刚发布的 APK（GitHub 通道）
-      - name: Update update/latest.json
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          REPO="${GITHUB_REPOSITORY}"
-          cat > update/latest.json <<EOF
-          {
-            "version": "${VERSION}",
-            "notes": "$(git log -1 --pretty=%s | sed 's/"/\\"/g')",
-            "apkUrl": "https://github.com/${REPO}/releases/download/v${VERSION}/yueji-${VERSION}-arm64.apk",
-            "sha256": "${SHA}",
-            "size": ${SIZE},
-            "publishedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          }
-          EOF
-
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          git checkout main
-          git add update/latest.json
-          git commit -m "chore(update): latest.json → ${VERSION}" || echo "no changes"
-          git push origin main
