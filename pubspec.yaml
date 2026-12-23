@@ -1,7 +1,7 @@
 name: cycle_note
 description: "月记 —— 经期与减脂双轨健康记录"
 publish_to: 'none'
-version: 1.1.4+6
+version: 1.1.5+7
 
 environment:
   # 放宽下界，便于与较旧的 Flutter 项目合并

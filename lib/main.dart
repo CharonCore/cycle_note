@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
 import 'app/providers.dart';
 import 'core/error/error_handler.dart';
+import 'features/reminders/services/reminder_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,6 +27,11 @@ Future<void> main() async {
   await ErrorHandler.install();
 
   final prefs = await SharedPreferences.getInstance();
+
+  // 初始化本地通知服务并申请系统通知权限（不支持的平台静默跳过）
+  try {
+    await ReminderService.instance.init();
+  } catch (_) {}
 
   runApp(
     ProviderScope(

@@ -1,8 +1,8 @@
 {
-  "version": "1.1.4",
-  "notes": "数据管理重构：导出改为 ZIP 备份包（SAF 自选保存位置，卸载不丢）；补齐身体档案/自定义食物/热量预算三类数据；导入支持 ZIP 与 CSV",
-  "apkUrl": "https://github.com/CharonCore/cycle_note/releases/download/v1.1.4/yueji-1.1.4-arm64.apk",
-  "sha256": "03f17d4da3a674b5f549593846fea4248ee8c7e52bdf2ae979a956e21a7f01f9",
+  "version": "1.1.5",
+  "notes": "新增经期系统通知提醒：预测下次经期前 3 天每天 09:00 自动提醒；超出预测经期最后一天仍未录入新经期时通知提示是否漏记，并在提醒设置页提供开关控制",
+  "apkUrl": "https://github.com/CharonCore/cycle_note/releases/download/v1.1.5/yueji-1.1.5-arm64.apk",
+  "sha256": "a9f8e1649cbb5232f40e2f4465b3e4b309b5e15fc2e1f9cebe826f81a8529207",
   "size": 32588993,
-  "publishedAt": "2026-12-04T12:30:52Z"
+  "publishedAt": "2026-12-23T03:37:41Z"
 }

@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/widgets/branding/launch_reveal_overlay.dart';
+import '../features/period/providers/period_providers.dart';
+import '../features/period/services/period_prediction_service.dart';
+import '../features/reminders/services/reminder_service.dart';
 import 'providers.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
@@ -27,6 +30,18 @@ class CycleNoteApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     final mode = ref.watch(themeModeProvider);
+
+    // 周期数据加载或变更后，自动重排经期前三天与超期漏记系统通知
+    ref.listen<AsyncValue<List<CycleInput>>>(
+      cyclesProvider,
+      (_, next) {
+        next.whenData((cycles) {
+          ReminderService.instance
+              .syncPeriodReminders(cycles)
+              .catchError((_) {});
+        });
+      },
+    );
 
     return MaterialApp.router(
       title: '月记',

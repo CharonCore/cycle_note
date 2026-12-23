@@ -15,6 +15,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_tokens.dart';
 import '../../../core/widgets/surface/soft_card.dart';
+import '../../period/providers/period_providers.dart';
+import '../../period/services/period_prediction_service.dart';
 import '../services/reminder_service.dart';
 import '../services/reminder_scheduler.dart';
 
@@ -32,6 +34,7 @@ class ReminderPage extends ConsumerStatefulWidget {
 
 class _ReminderPageState extends ConsumerState<ReminderPage> {
   ReminderSettings? _settings;
+  bool _periodReminderEnabled = true;
 
   @override
   void initState() {
@@ -39,6 +42,28 @@ class _ReminderPageState extends ConsumerState<ReminderPage> {
     ref.read(reminderSettingsProvider.future).then((s) {
       if (mounted) setState(() => _settings = s);
     });
+    const PeriodReminderSettingsStore().isEnabled().then((v) {
+      if (mounted) setState(() => _periodReminderEnabled = v);
+    });
+  }
+
+  Future<void> _updatePeriodReminder(bool enabled) async {
+    setState(() => _periodReminderEnabled = enabled);
+    await const PeriodReminderSettingsStore().setEnabled(enabled);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final cycles =
+        ref.read(cyclesProvider).valueOrNull ?? const <CycleInput>[];
+    try {
+      await ReminderService.instance
+          .syncPeriodReminders(cycles, enabled: enabled);
+    } catch (_) {
+      if (enabled) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('当前设备无法注册系统提醒，设置已保存')),
+        );
+      }
+    }
   }
 
   Future<void> _update(ReminderSettings s) async {
@@ -86,6 +111,16 @@ class _ReminderPageState extends ConsumerState<ReminderPage> {
                 vertical: AppTokens.spaceM,
               ),
               children: [
+                SoftCard(
+                  padding: EdgeInsets.zero,
+                  child: SwitchListTile(
+                    value: _periodReminderEnabled,
+                    onChanged: _updatePeriodReminder,
+                    title: const Text('经期预测与漏记提醒'),
+                    subtitle: const Text('预计经期前 3 天每天 09:00 提醒；超期未记时提示补记'),
+                  ),
+                ),
+                const SizedBox(height: AppTokens.cardGap),
                 SoftCard(
                   padding: EdgeInsets.zero,
                   child: SwitchListTile(

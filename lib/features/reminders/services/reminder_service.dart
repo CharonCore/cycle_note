@@ -15,6 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../period/services/period_prediction_service.dart';
+import 'period_reminder_scheduler.dart';
 import 'reminder_messages.dart';
 import 'reminder_scheduler.dart';
 
@@ -80,6 +82,23 @@ class ReminderSettingsStore {
   }
 }
 
+/// 经期预测与漏记提醒开关（默认开启，免配置即生效）。
+class PeriodReminderSettingsStore {
+  static const _kPeriodEnabled = 'reminder_period_enabled';
+
+  const PeriodReminderSettingsStore();
+
+  Future<bool> isEnabled() async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getBool(_kPeriodEnabled) ?? true;
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool(_kPeriodEnabled, enabled);
+  }
+}
+
 /// 平台接线。所有方法在测试环境（无平台插件）调用都会抛
 /// MissingPluginException —— 调用方要么在真机/模拟器里用，要么 catch。
 class ReminderService {
@@ -90,6 +109,10 @@ class ReminderService {
   static const String _channelId = 'daily_reminder';
   static const String _channelName = '每日提醒';
   static const String _channelDesc = '每天固定时间提醒记录经期与体重';
+
+  static const String _periodChannelId = 'period_reminder';
+  static const String _periodChannelName = '经期与漏记提醒';
+  static const String _periodChannelDesc = '经期前三天提醒与超期未记录提醒';
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -152,6 +175,53 @@ class ReminderService {
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       matchDateTimeComponents: DateTimeComponents.time,
     );
+  }
+
+  /// 取消全部已注册的经期预测与漏记提醒。
+  Future<void> cancelPeriodReminders() async {
+    for (var i = 0; i < kPrePeriodReminderDays; i++) {
+      await _plugin.cancel(kPrePeriodNotificationBaseId + i);
+    }
+    await _plugin.cancel(kOverdueNotificationId);
+  }
+
+  /// 根据当前周期数据重排经期前三天提醒与超期漏记提醒。
+  Future<void> syncPeriodReminders(
+    List<CycleInput> cycles, {
+    bool? enabled,
+    DateTime? now,
+  }) async {
+    if (!_initialized) await init();
+    await cancelPeriodReminders();
+
+    final effectiveEnabled =
+        enabled ?? await const PeriodReminderSettingsStore().isEnabled();
+    if (!effectiveEnabled) return;
+
+    final plan = planPeriodReminders(cycles, now: now ?? DateTime.now());
+    if (plan.isEmpty) return;
+
+    const androidDetails = AndroidNotificationDetails(
+      _periodChannelId,
+      _periodChannelName,
+      channelDescription: _periodChannelDesc,
+      importance: Importance.high,
+      priority: Priority.high,
+      styleInformation: BigTextStyleInformation(''),
+    );
+    const details = NotificationDetails(android: androidDetails);
+
+    for (final item in plan) {
+      final trigger = tz.TZDateTime.from(item.scheduledAt, tz.local);
+      await _plugin.zonedSchedule(
+        item.id,
+        item.title,
+        item.body,
+        trigger,
+        details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    }
   }
 
   /// 把纯函数结果换算成本地时区的 TZDateTime。
